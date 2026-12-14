@@ -124,7 +124,13 @@ if [ -n "${MODS}" ]; then
 fi
 
 if [ ! -f "$EXEC" ]; then
-    Log ERROR "Could not find server executable at: $EXEC"
+    if [ "${UPDATE_ON_START:-true}" = "true" ]; then
+        Log ERROR "Server files are incomplete: $EXEC is missing after the update."
+        Log INFO "If server-files was installed by the other image variant, use that variant instead, or an empty folder."
+    else
+        Log ERROR "Nothing to start: UPDATE_ON_START=false skips the download and no server is installed."
+        Log INFO "Set UPDATE_ON_START=true for the first start. Docker restarts this container until it can start."
+    fi
     exit 1
 fi
 
