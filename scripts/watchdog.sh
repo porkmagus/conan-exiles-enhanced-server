@@ -8,14 +8,19 @@ rcon_command() {
   rcon --address "127.0.0.1:${RCON_PORT}" --password "${RCON_PASSWORD}" "$1"
 }
 
+# True if Steam has a newer version of an installed mod. A mod that is not
+# installed (its download failed) is skipped: restarting would not fix it.
 mods_have_updates() {
-  for MOD_ID in ${MODS//,/ }; do
-    LATEST=$(get_mod_time_updated "$MOD_ID")
-    INSTALLED=$(cat "$MODS_DIR/$MOD_ID/.updated")
-    if [ -n "$LATEST" ] && [ "$LATEST" != "$INSTALLED" ]; then
+  local -a ids
+  local id latest installed
+  mapfile -t ids < <(mod_ids quiet)
+  [ "${#ids[@]}" -gt 0 ] || return 1
+  while read -r id latest; do
+    installed=$(cat "$MODS_DIR/$id/.updated" 2>/dev/null)
+    if [ -n "$installed" ] && [ "$latest" != "$installed" ]; then
       return 0
     fi
-  done
+  done < <(get_mod_times "${ids[@]}")
   return 1
 }
 
@@ -25,13 +30,16 @@ server_is_empty() {
 }
 
 restart_server() {
-  LogAction "Restarting server: $1"
-  # As init.sh does on stop: end a server that outlives the graceful wait (Wine can hang after saving).
-  if ! shutdown_server; then
-    kill -SIGTERM "$(pgrep -f "ConanSandboxServer-(Linux|Win64)-Shipping")"
-  fi
+  Log RESTART "Restarting server: $1"
+  shutdown_server
   exit 0
 }
+
+# An empty RCON password makes RCON unusable (the server refuses it), so restarts could not warn players
+# and a scheduled restart could never see that the server is empty.
+if [ -z "${RCON_PASSWORD}" ] && { [ "${MOD_UPDATE_RESTART}" = "true" ] || [ "${RESTART_INTERVAL_HOURS:-0}" -gt 0 ]; }; then
+  Log WARN "RCON_PASSWORD is empty: restarts will not warn players, and scheduled restarts will not happen"
+fi
 
 while true; do
   sleep 600

@@ -1,81 +1,118 @@
 #!/bin/bash
 
-#================
-# Log Definitions
-#================
-export LINE='\n'
-export RESET='\033[0m'
-export WhiteText='\033[0;37m'
+# Log output is plain text. Colour is added only on a terminal, and never when
+# NO_COLOR is set (https://no-color.org). Every line goes to stdout so the order
+# in `docker logs` is the order it happened.
+COLOR=
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-dumb}" != dumb ]; then
+  COLOR=1
+fi
 
-# Bold
-export RedBoldText='\033[1;31m'
-export GreenBoldText='\033[1;32m'
-export YellowBoldText='\033[1;33m'
-export CyanBoldText='\033[1;36m'
-#================
-# End Log Definitions
-#================
-
-LogInfo() {
-  Log "$1" "$WhiteText"
-}
-LogWarn() {
-  Log "$1" "$YellowBoldText"
-}
-LogError() {
-  Log "$1" "$RedBoldText"
-}
-LogSuccess() {
-  Log "$1" "$GreenBoldText"
-}
-LogAction() {
-  Log "$1" "$CyanBoldText" "====" "===="
-}
+# Log TAG MESSAGE: prints "[TAG]   MESSAGE". The message is printed literally.
+# OK, WARN and ERROR are green, yellow and red; INFO is uncoloured; any other
+# tag (INIT, UPDATE, MODS, START, STOP, RESTART) is cyan.
 Log() {
-  local message="$1"
-  local color="$2"
-  local prefix="$3"
-  local suffix="$4"
-  printf "$color%s$RESET$LINE" "$prefix$message$suffix"
+  local label="[$1]" color=36
+  case "$1" in
+    OK)    label="[ OK ]"; color=32 ;;
+    WARN)  color=33 ;;
+    ERROR) color=31 ;;
+    INFO)  color= ;;
+  esac
+  if [ -n "$COLOR" ] && [ -n "$color" ]; then
+    printf '\033[1;%sm%-8s\033[0m %s\n' "$color" "$label" "$2"
+  else
+    printf '%-8s %s\n' "$label" "$2"
+  fi
+}
+
+# The startup banner: the approved HamCult asset, printed whole and unmodified,
+# then the game and the actual runtime.
+Banner() {
+  local amber='' os runtime
+  if [ -n "$COLOR" ]; then
+    case "${COLORTERM:-}:${TERM:-}" in
+      truecolor:*|24bit:*) amber='38;2;214;166;76' ;;
+      *:*256color*) amber='38;5;179' ;;
+    esac
+  fi
+  # The approved asset is the first output, whole and untouched; probing comes after it.
+  if [ -n "$amber" ]; then printf '\033[%sm' "$amber"; fi
+  cat /branding || Log ERROR "Cannot read /branding"
+  if [ -n "$amber" ]; then printf '\033[0m'; fi
+  # shellcheck source=/dev/null
+  os=$(. /etc/os-release && echo "$PRETTY_NAME")
+  runtime="native Linux"
+  if [ "${WINE}" = "true" ]; then
+    runtime=$(wine --version 2>/dev/null || echo "Wine (version unknown)")
+  fi
+  printf '\nConan Exiles Enhanced Dedicated Server\n%s · %s · %s\n\n' "$os" "$(uname -m)" "$runtime"
 }
 
 set_ini_value() {
   crudini --set "$1" "$2" "$3" "$4"
 }
 
-install() {
-  LogInfo "Installing Conan Exiles Enhanced Dedicated Server"
+# PID of the game (oldest match), or nothing if it is not running.
+server_pid() {
+  pgrep -o -f "ConanSandboxServer-(Linux|Win64)-Shipping"
+}
 
+# Downloads or updates the server files. Returns DepotDownloader's status.
+install() {
   local os="linux"
   if [ "${WINE}" = "true" ]; then
     os="windows"
   fi
-
+  Log UPDATE "Checking for server updates (Steam app 443030, $os)"
   /depotdownloader/DepotDownloader \
     -app 443030 \
     -os "$os" \
     -cellid 0 \
     -dir /home/steam/server-files \
     -validate
-
-  LogSuccess "Server install complete"
 }
 
-get_mod_time_updated() {
-  curl -s -d "itemcount=1&publishedfileids[0]=$1" \
+# Prints the Workshop IDs in MODS, in order, one per line. Entries that are not
+# a number, and repeated IDs, are dropped (with a warning when $1 is "warn").
+mod_ids() {
+  local id seen=" "
+  local -a entries
+  IFS=',' read -ra entries <<< "${MODS}"
+  for id in "${entries[@]}"; do
+    id="${id//[[:space:]]/}"
+    [ -n "$id" ] || continue
+    if [[ "$id" =~ ^[0-9]+$ && "$seen" != *" $id "* ]]; then
+      seen+="$id "
+      echo "$id"
+    elif [ -n "$1" ]; then
+      Log WARN "Ignoring MODS entry '$id' (not a Workshop ID, or listed twice)" >&2
+    fi
+  done
+}
+
+# One Workshop request for all IDs given. Prints "ID TIME_UPDATED" per mod, in
+# request order; an ID Steam does not know is left out. Fails if Steam is unreachable.
+get_mod_times() {
+  local i=0 body="itemcount=$#" id
+  for id in "$@"; do
+    body+="&publishedfileids[$i]=$id"
+    i=$((i + 1))
+  done
+  curl -fsS --max-time 30 -d "$body" \
     https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/ \
-    | grep -o '"time_updated":[0-9]*' | cut -d: -f2
+    | grep -oE '"publishedfileid":"[0-9]+","result"|"time_updated":[0-9]+' \
+    | awk -F'[^0-9]+' '/publishedfileid/ { id = $2; next } id { print id, $2; id = "" }'
 }
 
 # Attempt to shutdown the server gracefully
 # Returns 0 if it is shutdown
 # Returns 1 if it is not able to be shutdown
 shutdown_server() {
-  local return_val=0
-  LogAction "Attempting graceful server shutdown"
+  local return_val=0 pid
+  Log STOP "Attempting graceful server shutdown"
 
-  local pid
-  pid=$(pgrep -f "ConanSandboxServer-(Linux|Win64)-Shipping")
+  pid=$(server_pid)
 
   if [ -n "$pid" ]; then
     # Under Wine, SIGTERM ends the Windows server at once without saving;
@@ -93,13 +130,16 @@ shutdown_server() {
     done
 
     if kill -0 "$pid" 2>/dev/null; then
-      LogWarn "Server did not shutdown gracefully, forcing shutdown"
+      Log WARN "Server did not shutdown gracefully, forcing shutdown"
+      # Use the PID we already hold: once the Windows process has saved, its command
+      # line is empty and pgrep can no longer find it.
+      kill -SIGTERM "$pid"
       return_val=1
     else
-      LogSuccess "Server shutdown gracefully"
+      Log OK "Server shutdown gracefully"
     fi
   else
-    LogWarn "Server process not found"
+    Log WARN "Server process not found"
     return_val=1
   fi
 

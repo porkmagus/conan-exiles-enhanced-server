@@ -1,6 +1,13 @@
 # BUILD THE SERVER IMAGE
 FROM --platform=linux/amd64 ubuntu:26.04
 
+LABEL org.opencontainers.image.title="Conan Exiles Enhanced Server" \
+      org.opencontainers.image.description="Conan Exiles Enhanced dedicated server for Linux amd64" \
+      org.opencontainers.image.source="https://github.com/porkmagus/conan-exiles-enhanced-server" \
+      org.opencontainers.image.url="https://hamcult.com" \
+      org.opencontainers.image.licenses="GPL-3.0" \
+      org.opencontainers.image.base.name="docker.io/library/ubuntu:26.04"
+
 ARG WINE=false
 
 ENV DEBIAN_FRONTEND=noninteractive
@@ -12,7 +19,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     unzip \
     procps \
-    gettext-base \
     crudini \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
@@ -45,7 +51,8 @@ RUN if [ "$WINE" = "true" ]; then \
     mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix; \
     fi
 
-# Download rcon-cli (SHA-256 matches the MD5 published in upstream checksum.txt)
+# Download rcon-cli. The SHA-256 is the observed hash of this release file, whose MD5 equals
+# the MD5 in upstream checksum.txt (the only checksum upstream publishes).
 ARG RCON_CLI_VERSION=0.10.3
 ARG RCON_CLI_SHA256=6962a641ebf9a5957bd0cda1b8acf3e34a23686ae709f6c6a14ac3898521a5cc
 RUN curl -fsSL -o /tmp/rcon.tar.gz \
@@ -55,7 +62,8 @@ RUN curl -fsSL -o /tmp/rcon.tar.gz \
     rm /tmp/rcon.tar.gz
 
 # Download DepotDownloader. The linux-x64 release is a self-contained .NET
-# single-file program, so no .NET runtime is installed.
+# single-file program, so no .NET runtime is installed. Upstream publishes no checksum:
+# the SHA-256 is the observed hash of the release file (trust on first use).
 ARG DEPOT_DOWNLOADER_VERSION=3.4.0
 ARG DEPOT_DOWNLOADER_SHA256=a999dec66b4850fc961bd50366696d23c2d0fad7b18790e6a5647b2f19097a53
 RUN curl -fsSL \
@@ -78,25 +86,22 @@ ENV HOME=/home/steam \
     UPDATE_ON_START=true \
     MAX_PLAYERS=40 \
     SERVER_NAME="Conan Exiles Enhanced Server" \
-    SERVER_PASSWORD="" \
-    RCON_PASSWORD="" \
-    ADMIN_PASSWORD="" \
     MODS="" \
     MAP="/Game/Maps/ConanSandbox/ConanSandbox" \
     MOD_UPDATE_RESTART=false \
     RESTART_WARNING_MINUTES=5 \
     RESTART_INTERVAL_HOURS=0
 
-COPY ./scripts /home/steam/server/
-
-COPY branding /branding
+COPY scripts/*.sh /home/steam/server/
+COPY scripts/branding /branding
 
 RUN mkdir -p /home/steam/server-files && \
     chmod +x /home/steam/server/*.sh
 
 WORKDIR /home/steam/server
 
+# Healthy once the server answers a Steam query on QUERY_PORT.
 HEALTHCHECK --start-period=5m \
-            CMD pgrep -f "ConanSandboxServer-(Linux|Win64)-Shipping" > /dev/null || exit 1
+            CMD /home/steam/server/healthcheck.sh
 
 ENTRYPOINT ["/home/steam/server/init.sh"]

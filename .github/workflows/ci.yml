@@ -1,9 +1,9 @@
 name: CI
 
-# Pull requests: lint, build and smoke-test both images, rehearse publishing
-# into a throwaway local registry. Nothing is written to GHCR.
-# Pushes to main: the same, then publish the tested images to GHCR (disabled
-# until the branding PR enables the publish job).
+# Every run lints, builds and smoke-tests both images, then pushes each tested
+# image to a throwaway local registry to prove the publish steps. Pull requests
+# write nothing to GHCR. A push to main also publishes the tested images:
+# :latest and :wine are the Wine image, :native is the native image.
 on:
   pull_request:
   push:
@@ -25,29 +25,38 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Shell syntax and ShellCheck
+      - name: Shell syntax (each file) and ShellCheck
         run: |
-          bash -n scripts/*.sh .github/scripts/*.sh
-          shellcheck --severity=warning scripts/*.sh .github/scripts/*.sh
-      - name: Compose files render
+          for f in scripts/*.sh .github/scripts/*.sh; do bash -n "$f"; done
+          shellcheck -x --severity=warning scripts/*.sh .github/scripts/*.sh
+      - name: The one Compose file renders, and the README copy matches it
         run: |
           cp .env.example .env
           docker compose -f docker-compose.yml config --quiet
-          docker compose -f examples/arcane/compose.yaml config --quiet
           rm .env
+          awk '/^```yaml$/ { f = 1; next } /^```$/ { f = 0 } f' README.md | diff - docker-compose.yml
+          test "$(git ls-files | grep -ciE '(^|/)(docker-)?compose[^/]*\.ya?ml$')" = 1
 
   build:
+    name: build (${{ matrix.variant }})
     needs: lint
     runs-on: ubuntu-24.04
+    services:
+      registry:
+        image: registry:2
+        ports:
+          - 5000:5000
     strategy:
       matrix:
         include:
           - variant: native
             wine: "false"
-            tag: latest
+            tags: native
+            description: Conan Exiles Enhanced dedicated server, native Linux amd64
           - variant: wine
             wine: "true"
-            tag: wine
+            tags: latest wine
+            description: Conan Exiles Enhanced dedicated server, Windows build under WineHQ stable on Linux amd64
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
@@ -57,55 +66,40 @@ jobs:
           context: .
           platforms: linux/amd64
           build-args: WINE=${{ matrix.wine }}
-          tags: ${{ env.IMAGE }}:${{ matrix.tag }}
+          tags: ${{ env.IMAGE }}:${{ matrix.variant }}-tested
           labels: |
-            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.description=${{ matrix.description }}
             org.opencontainers.image.revision=${{ github.sha }}
           load: true
           push: false
       - name: Smoke test
-        run: .github/scripts/smoke.sh "$IMAGE:${{ matrix.tag }}" ${{ matrix.variant }}
-      - name: Save the tested image
-        run: docker save "$IMAGE:${{ matrix.tag }}" | gzip -1 > image-${{ matrix.variant }}.tar.gz
+        run: .github/scripts/smoke.sh "$IMAGE:${{ matrix.variant }}-tested" ${{ matrix.variant }}
+      - name: Stop and restart logic (stand-in servers, about 35 s)
+        run: .github/scripts/lifecycle.sh "$IMAGE:${{ matrix.variant }}-tested"
+      - name: Rehearse publishing the tested image into a local registry
+        run: |
+          for tag in ${{ matrix.tags }}; do
+            docker tag "$IMAGE:${{ matrix.variant }}-tested" "localhost:5000/rehearsal:$tag"
+            docker push --quiet "localhost:5000/rehearsal:$tag"
+            digest=$(docker image inspect "localhost:5000/rehearsal:$tag" --format '{{index .RepoDigests 0}}')
+            revision=$(docker image inspect "localhost:5000/rehearsal:$tag" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')
+            test "$revision" = "$GITHUB_SHA"
+            echo "rehearsal $tag $digest revision=$revision" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+      - name: Save the tested image for publishing
+        if: github.event_name == 'push'
+        run: docker save "$IMAGE:${{ matrix.variant }}-tested" | gzip -1 > image-${{ matrix.variant }}.tar.gz
       - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push'
         with:
           name: image-${{ matrix.variant }}
           path: image-${{ matrix.variant }}.tar.gz
           compression-level: 0
           retention-days: 1
 
-  # Exercises the publish steps on every run, against a local registry only.
-  publish-rehearsal:
-    needs: build
-    runs-on: ubuntu-24.04
-    services:
-      registry:
-        image: registry:2
-        ports:
-          - 5000:5000
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: image-*
-          merge-multiple: true
-      - name: Push the tested images to the local registry
-        run: |
-          gunzip -c image-native.tar.gz | docker load
-          gunzip -c image-wine.tar.gz | docker load
-          for tag in latest wine; do
-            docker tag "$IMAGE:$tag" "localhost:5000/rehearsal:$tag"
-            docker push --quiet "localhost:5000/rehearsal:$tag"
-            digest=$(docker image inspect "localhost:5000/rehearsal:$tag" --format '{{index .RepoDigests 0}}')
-            revision=$(docker image inspect "$IMAGE:$tag" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')
-            test "$revision" = "$GITHUB_SHA"
-            echo "rehearsal $tag $digest revision=$revision" | tee -a "$GITHUB_STEP_SUMMARY"
-          done
-
   publish:
-    needs: [build, publish-rehearsal]
-    # Enabled by the branding PR: replace `false` with
-    # github.event_name == 'push' && github.ref == 'refs/heads/main'
-    if: false
+    needs: build
+    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -136,7 +130,10 @@ jobs:
         run: |
           gunzip -c image-native.tar.gz | docker load
           gunzip -c image-wine.tar.gz | docker load
-          for tag in latest wine; do
+          docker tag "$IMAGE:native-tested" "$IMAGE:native"
+          docker tag "$IMAGE:wine-tested" "$IMAGE:wine"
+          docker tag "$IMAGE:wine-tested" "$IMAGE:latest"
+          for tag in native wine latest; do
             docker push --quiet "$IMAGE:$tag"
             digest=$(docker image inspect "$IMAGE:$tag" --format '{{index .RepoDigests 0}}')
             echo "published $IMAGE:$tag $digest from $GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
