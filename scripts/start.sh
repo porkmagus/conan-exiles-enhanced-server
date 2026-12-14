@@ -198,6 +198,8 @@ fi
 
 if [ "${WINE}" = "true" ]; then
     export WINEPREFIX=/home/steam/.wine WINEDEBUG=-all WINEDLLOVERRIDES="mscoree,mshtml=" DISPLAY=:99
+    # A restarted container still has the lock of the Xvfb that was killed with it.
+    rm -f /tmp/.X99-lock
     Xvfb :99 &
     exec wine "$EXEC" "${ARGS[@]}"
 fi

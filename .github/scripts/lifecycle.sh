@@ -140,6 +140,11 @@ EOF
       start_stub exits; mkdir -p "$MODS_DIR/111"; echo 1 > "$MODS_DIR/111/.updated"
       out=$(MODS=111 MOD_UPDATE_RESTART=true RESTART_INTERVAL_HOURS=1.5 RESTART_WARNING_MINUTES=abc WINE=true watchdog 60); rc=$?
       [ $rc = 0 ] && ! alive && [ "$(wc -l < /tmp/broadcasts)" = 5 ] && [ "$(grep -c 'WARN.*is not a whole number' <<<"$out")" = 2 ] ;;
+    unreadable-ini-is-reported)
+      local ini=/home/steam/server-files/ConanSandbox/Saved/Config/LinuxServer/Game.ini
+      mkdir -p "${ini%/*}"; printf '\xff\xfe[\0' > "$ini"; cp "$ini" /tmp/before
+      start
+      grep -q 'ERROR.*Could not set RconPassword in .*Game.ini' <<<"$out" && cmp "$ini" /tmp/before && grep -q GAME-UP <<<"$out" ;;
     *) echo "unknown case $case_"; return 2 ;;
   esac
   local ok=$?
@@ -147,7 +152,7 @@ EOF
   return $ok
 }
 
-cases="wine-graceful native-graceful wine-lingers not-found scheduled-restart-when-empty scheduled-restart-lingering no-restart-with-players mod-update-restart no-restart-for-uninstalled-mod no-restart-when-rcon-fails first-install-fails update-fails-offline broken-off-download-is-not-started mods-order-and-failure failed-mod-update-keeps-the-good-copy watchdog-number-settings"
+cases="wine-graceful native-graceful wine-lingers not-found scheduled-restart-when-empty scheduled-restart-lingering no-restart-with-players mod-update-restart no-restart-for-uninstalled-mod no-restart-when-rcon-fails first-install-fails update-fails-offline broken-off-download-is-not-started mods-order-and-failure failed-mod-update-keeps-the-good-copy watchdog-number-settings unreadable-ini-is-reported"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 for c in $cases; do
   { { declare -f inner; echo 'inner "$@"'; } | docker run --rm -i --entrypoint bash "$IMAGE" -s "$c" > "$tmp/$c.out" 2>&1; echo $? > "$tmp/$c.rc"; } &
@@ -231,6 +236,28 @@ docker stop -t 60 "$name" > /dev/null 2>&1
 log=$(docker logs "$name" 2>&1); docker rm -f "$name" > /dev/null 2>&1; rm -rf "$stub"
 if grep -q STUB-SAVED <<<"$log" && grep -q 'OK.*shutdown gracefully' <<<"$log"; then echo "PASS stop-while-running"
 else echo "FAIL stop-while-running"; tail -8 <<<"$log" | sed 's/^/    /'; fail=1; fi
+
+# A restarted container keeps /tmp, so the killed Xvfb's lock file is still there. If its PID is in use
+# again, Xvfb refuses to start; PID 1 always is.
+if [ "$(docker run --rm --entrypoint printenv "$IMAGE" WINE)" = true ]; then
+  echo "== Xvfb after a container restart (stand-in wine and DepotDownloader)"
+  stub=$(mktemp -d)
+  cat > "$stub/DepotDownloader" <<'EOF'
+#!/bin/bash
+mkdir -p /home/steam/server-files/ConanSandbox/Binaries/Win64
+touch /home/steam/server-files/ConanSandbox/Binaries/Win64/ConanSandboxServer-Win64-Shipping.exe
+EOF
+  printf '#!/bin/bash\n[ "$1" != --version ] || exit 0\nsleep 2; echo "STUB-UP xvfb=$(pgrep -x Xvfb || echo DEAD)"; exec sleep 600\n' > "$stub/wine"
+  chmod 755 "$stub"/*
+  docker run -d --name "$name" -e PUID=1000 -e PGID=1000 -v "$stub/wine:/usr/bin/wine:ro" \
+    -v "$stub/DepotDownloader:/depotdownloader/DepotDownloader:ro" "$IMAGE" > /dev/null
+  ups() { for _ in $(seq 60); do if [ "$(docker logs "$name" 2>&1 | grep -c STUB-UP)" = "$1" ]; then break; fi; sleep 0.5; done; }
+  ups 1; docker exec -u steam "$name" bash -c 'printf "%10d\n" 1 > /tmp/.X99-lock'
+  docker restart -t 1 "$name" > /dev/null; ups 2
+  log=$(docker logs "$name" 2>&1); docker rm -f "$name" > /dev/null 2>&1; rm -rf "$stub"
+  if [ "$(grep -cE 'STUB-UP xvfb=[0-9]+$' <<<"$log")" = 2 ]; then echo "PASS xvfb-after-restart"
+  else echo "FAIL xvfb-after-restart"; tail -8 <<<"$log" | sed 's/^/    /'; fail=1; fi
+fi
 
 [ $fail = 0 ] && echo "lifecycle OK: $IMAGE"
 exit $fail

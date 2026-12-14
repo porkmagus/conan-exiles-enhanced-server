@@ -50,7 +50,7 @@ Banner() {
 }
 
 set_ini_value() {
-  crudini --set "$1" "$2" "$3" "$4"
+  crudini --set "$1" "$2" "$3" "$4" || Log ERROR "Could not set $3 in $1"
 }
 
 # PID of the game (oldest match), or nothing if it is not running.
