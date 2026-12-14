@@ -48,6 +48,12 @@ does not make a stale layer fresh — the freshness of any layer is whatever its
 source (`apt-get update` output, a pinned package version, a downloaded release)
 was at the time that layer was first built.
 
+The first layer installs Ubuntu's pending updates (`apt-get upgrade`). On
+2026-12-14 a build without it had 22 (native) and 18 (Wine) updates pending, most
+of them security updates; a native build with it had none. CI passes the ISO week
+as a build argument, so the cache keeps that layer for a week at most. Images are
+built only when something is merged, so a published image ages until the next merge.
+
 ## Real game, 2026-12-14
 
 The Wine lifecycle was exercised once against the real dedicated server, not a
@@ -123,5 +129,5 @@ Findings:
 - `SERVER_PASSWORD` is on the game's command line and the game prints its own
   command line in its startup log. The container warns at startup; the warning is
   mitigation, not protection, and logs shared in public should be redacted.
-- `org.opencontainers.image.created` is inherited from the `ubuntu:26.04` base,
-  so every tag reports the base image's build date.
+- `org.opencontainers.image.created` is set by CI when it builds the image. A
+  local `docker build` still inherits the `ubuntu:26.04` base's value.

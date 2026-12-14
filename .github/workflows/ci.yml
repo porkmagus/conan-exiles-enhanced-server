@@ -60,22 +60,31 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
+      - name: Build date and week
+        id: now
+        run: |
+          echo "created=$(date -u +%FT%TZ)" >> "$GITHUB_OUTPUT"
+          echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
       - name: Build
         uses: docker/build-push-action@v6
         with:
           context: .
           platforms: linux/amd64
-          build-args: WINE=${{ matrix.wine }}
+          build-args: |
+            WINE=${{ matrix.wine }}
+            OS_UPDATES_WEEK=${{ steps.now.outputs.week }}
           tags: ${{ env.IMAGE }}:${{ matrix.variant }}-tested
           labels: |
             org.opencontainers.image.description=${{ matrix.description }}
             org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.created=${{ steps.now.outputs.created }}
           # Layer cache only. BuildKit keys every layer on its full input -- the base
           # digest, the command string and the files copied into it -- so a changed
           # apt list, pin, checksum or script misses the cache and runs normally.
           # A hit reuses an identical layer built by an earlier run; it does not
           # refresh it, so an unchanged layer is exactly as current as its source
-          # was when that layer was first built.
+          # was when that layer was first built. OS_UPDATES_WEEK is part of the
+          # first layer's input, so it and the layers after it are rebuilt at least weekly.
           cache-from: type=gha,scope=${{ matrix.variant }}
           cache-to: type=gha,mode=max,scope=${{ matrix.variant }}
           load: true

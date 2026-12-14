@@ -16,7 +16,10 @@ ENV DEBIAN_FRONTEND=noninteractive
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# Security updates newer than the base image. CI passes the current week, so its layer cache
+# cannot hold them back for longer than that (a build argument is part of a layer's cache key).
+ARG OS_UPDATES_WEEK=
+RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
     curl \
     ca-certificates \
     unzip \
