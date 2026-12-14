@@ -14,7 +14,7 @@ run '. /etc/os-release; test "$VERSION_ID" = "26.04"; test "$(dpkg --print-archi
      test -z "$(dpkg --print-foreign-architectures)"; ! command -v dotnet
      test "$(id -u steam):$(id -g steam)" = 1000:1000; ! getent passwd ubuntu
      /depotdownloader/DepotDownloader | head -1 | grep -q "DepotDownloader v3.4.0"
-     rcon --version | grep -q 0.10.3; crudini --version; pgrep --version; envsubst --version | head -1'
+     rcon --version | grep -q 0.10.3; crudini --version; pgrep --version; test -x /home/steam/server/healthcheck.sh'
 
 if [ "$VARIANT" = "wine" ]; then
     echo "== WineHQ stable, WoW64, 64- and 32-bit"
@@ -33,6 +33,23 @@ else
     run '! command -v wine && ! dpkg -l | grep -qi wine'
 fi
 
+echo "== Startup banner: the approved asset is in the image, once, byte for byte"
+asset="$(dirname "$0")/../../scripts/branding"
+test "$(docker run --rm --entrypoint sha256sum "$IMAGE" /branding | cut -d' ' -f1)" = "$(sha256sum "$asset" | cut -d' ' -f1)"
+test "$(docker run --rm --entrypoint find "$IMAGE" / -xdev -name branding -not -path '/proc/*' | wc -l)" = 1
+banner=$(docker run --rm -e PUID=1000 -e PGID=1000 -e UPDATE_ON_START=false "$IMAGE" 2>&1 | head -n 30 || true)
+printf '%s\n' "$banner" | head -n "$(wc -l < "$asset")" | cmp - "$asset"
+test "$(printf '%s\n' "$banner" | grep -c 'HAMCULT DEDICATED SERVERS')" = 1
+grep -q "Conan Exiles Enhanced Dedicated Server" <<< "$banner"
+if [ "$VARIANT" = "wine" ]; then grep -q " · wine-" <<< "$banner"; else grep -q " · native Linux" <<< "$banner"; fi
+if grep -q "$(printf '\033')" <<< "$banner"; then echo "escape bytes in a non-TTY banner" >&2; exit 1; fi
+
+echo "== Mod list parsing and Workshop reply mapping (no network)"
+run '. /home/steam/server/functions.sh
+     test "$(MODS="1, 2,,abc,1,../x,3" mod_ids quiet | tr "\n" " ")" = "1 2 3 "
+     curl() { echo "{\"response\":{\"publishedfiledetails\":[{\"publishedfileid\":\"111\",\"result\":1,\"children\":[{\"publishedfileid\":\"999\",\"sortorder\":1}],\"time_updated\":1700000001},{\"publishedfileid\":\"222\",\"result\":9},{\"publishedfileid\":\"333\",\"result\":1,\"time_updated\":1700000003}]}}"; }
+     test "$(get_mod_times 111 222 333 | tr "\n" ";")" = "111 1700000001;333 1700000003;"'
+
 echo "== Entrypoint: PUID/PGID remap, ownership, missing server is reported"
 parent=$(mktemp -d)
 dir=$parent/server-files
@@ -44,8 +61,8 @@ rc=$?
 set -e
 echo "$out" | tail -3
 test "$rc" -ne 0
-echo "$out" | grep -q "UPDATE_ON_START is set to false"
-echo "$out" | grep -q "Could not find server executable"
+grep -q "UPDATE_ON_START is set to false" <<< "$out"
+grep -q "Could not find server executable" <<< "$out"
 test "$(docker run --rm -v "$dir:/d" --entrypoint stat "$IMAGE" -c %u:%g /d/steam_appid.txt)" = 1234:2345
 docker run --rm -v "$parent:/p" --entrypoint rm "$IMAGE" -rf /p/server-files
 rmdir "$parent"
