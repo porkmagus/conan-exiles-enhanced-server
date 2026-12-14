@@ -106,7 +106,7 @@ jobs:
       - name: Save the tested image for publishing
         if: github.event_name == 'push'
         run: docker save "$IMAGE:${{ matrix.variant }}-tested" | gzip -1 > image-${{ matrix.variant }}.tar.gz
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name == 'push'
         with:
           name: image-${{ matrix.variant }}
