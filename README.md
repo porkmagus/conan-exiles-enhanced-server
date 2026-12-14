@@ -44,7 +44,7 @@ services:
     image: ghcr.io/porkmagus/conan-exiles-enhanced-server:latest
     restart: unless-stopped
     container_name: conan-exiles-enhanced
-    stop_grace_period: 30s
+    stop_grace_period: 180s
     ports:
       - 7777:7777/udp
       - 7778:7778/udp
@@ -68,7 +68,7 @@ docker compose up -d
 docker run -d \
     --restart unless-stopped \
     --name conan-exiles-enhanced \
-    --stop-timeout 30 \
+    --stop-timeout 180 \
     -p 7777:7777/udp \
     -p 7778:7778/udp \
     -p 27015:27015/udp \
