@@ -88,7 +88,7 @@ Findings:
 | Published tags contain the expected revision and are pullable anonymously | `:latest`/`:wine` = `sha256:e182af89…`, `:native` = `sha256:2d8480a0…`, all three revision `de5b4a59…` | 2026-12-14 |
 | An Arcane project built from the root Compose file and `.env.example` pulls `:latest` from GHCR | `Downloaded newer image`, digest equal to the published one; container created with `server-files` at `1000:1000` | 2026-12-14 |
 | The stored Compose file is the one in the repository | `compose.yaml` in the project directory byte-identical to `docker-compose.yml` | 2026-12-14 |
-| Arcane's log stream carries the banner unchanged | the first eleven lines, after removing Arcane's own prefix and trailing-whitespace trimming, equal `scripts/branding`; the title, OS and runtime lines follow | 2026-12-14 |
+| Arcane's log stream equals `docker logs`, for the HamCult asset and an upstream control | two log-only containers in one Arcane project: the HamCult asset (11 lines, 9 starting with a space, 1 blank) and the upstream banner (20 lines, 13 starting with a space, 3 blank). For both, the stream from Arcane's log download was identical to `docker logs` after removing Arcane's own timestamp prefix — same sha256, same leading indentation, same blank lines | 2026-12-14 |
 | Stop time, memory and warm start time against the pre-finalization baseline | equal; measured over three paired trials | see the finalization PR |
 | A fresh start's download time against the baseline | inconclusive: Steam download time dominates and is noisy | see the finalization PR |
 
@@ -96,7 +96,7 @@ Findings:
 
 | Check | Why, and what would be needed |
 |---|---|
-| Arcane's normal-viewer rendering of the banner (a screenshot) | the viewer is a browser session in the Arcane UI and this environment has no authenticated one. What is verified is the data Arcane presents (see the log stream row above); the rendered alignment is a presentation question and needs a screenshot from the owner. No acceptance of the trimmed rendering is recorded here. |
+| Arcane's normal-viewer rendering of the banner (a screenshot) | the viewer is a browser session in the Arcane UI and this environment has no authenticated one. The data Arcane serves is verified byte-identical to `docker logs` (above); the trimming and `+N` folding the viewer applies are in its own normalisation, which was read in the source but not observed rendered here. Needs a screenshot from the owner. No acceptance of the trimmed rendering is recorded here. |
 | The upstream control rendered in the same viewer | same reason; the previous comparison covered the stream, not the rendered view |
 | A real Steam server update | needs a server on an older build to update from, which is not available once the current build is installed |
 | The native image appearing in the in-game server browser | direct connection works; the browser listing is a documented limitation of the native build |
