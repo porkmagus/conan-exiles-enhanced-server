@@ -136,7 +136,7 @@ jobs:
         with:
           pattern: image-*
           merge-multiple: true
-      - uses: docker/login-action@v3
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         if: steps.current.outputs.publish == 'true'
         with:
           registry: ghcr.io
