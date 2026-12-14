@@ -96,13 +96,17 @@ done
 
 # The entrypoint's own SIGTERM path, which the in-container cases above cannot reach: a stop that
 # arrives while the start script is still downloading has to end the container, not wait out the
-# 180 s stop grace. The start script is replaced by a stand-in that reports it is running.
+# 180 s stop grace. The start script is replaced by a stand-in that reports it is running; this is
+# a stand-in for a cancelled download, not a real Steam download cancellation.
 echo "== Entrypoint stop during a download"
 stub=$(mktemp -d)
 printf '#!/bin/bash\necho STUB-DOWNLOAD-STARTED\nexec /bin/sleep 600\n' > "$stub/start.sh"
 chmod 755 "$stub/start.sh"
 name="cee-stop-$$"
 started=0
+stop_rc=1
+took=-1
+state="unknown"
 if docker run -d --name "$name" -e PUID=1000 -e PGID=1000 -e UPDATE_ON_START=false \
     -v "$stub/start.sh:/home/steam/server/start.sh:ro" "$IMAGE" > /dev/null 2>&1; then
   for _ in $(seq 60); do
@@ -111,22 +115,34 @@ if docker run -d --name "$name" -e PUID=1000 -e PGID=1000 -e UPDATE_ON_START=fal
   done
   t0=$(date +%s)
   docker stop -t 20 "$name" > /dev/null 2>&1
+  stop_rc=$?
   t1=$(date +%s)
   took=$((t1 - t0))
+  state=$(docker inspect "$name" --format '{{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}' 2>/dev/null)
   docker logs "$name" 2>&1 | tail -3 | sed 's/^/    /'
-  echo "    stopped in ${took}s"
+  echo "    stopped in ${took}s, docker stop rc=${stop_rc}, state: ${state}"
   docker rm -f "$name" > /dev/null 2>&1
-  if [ "$started" != 1 ] || [ "$took" -gt 10 ]; then
-    echo "FAIL stop-while-downloading (started=$started took=${took}s)"
-    fail=1
-  else
-    echo "PASS stop-while-downloading"
-  fi
-else
-  echo "FAIL stop-while-downloading (container would not start)"
-  fail=1
 fi
 rm -rf "$stub"
+# A pass means the container was still running when the stop arrived, docker stop
+# returned 0, the container is exited, and it was not OOM-killed or SIGKILLed by
+# the 20 s stop timeout (exit 137) -- all within 10 s.
+ok=1
+[ "$started" = 1 ] || ok=0
+[ "$stop_rc" = 0 ] || ok=0
+{ [ "$took" -ge 0 ] && [ "$took" -le 10 ]; } || ok=0
+case "$state" in
+  *oom=true*) ok=0 ;;
+  *exit=137*) ok=0 ;;
+  exited*) : ;;
+  *) ok=0 ;;
+esac
+if [ "$ok" = 1 ]; then
+  echo "PASS stop-while-downloading"
+else
+  echo "FAIL stop-while-downloading (started=$started stop_rc=$stop_rc took=${took}s state='${state}')"
+  fail=1
+fi
 
 [ $fail = 0 ] && echo "lifecycle OK: $IMAGE"
 exit $fail
