@@ -16,6 +16,7 @@ run 'set -e; . /etc/os-release; test "$VERSION_ID" = "26.04"; test "$(dpkg --pri
      /depotdownloader/DepotDownloader | head -1 | grep -q "DepotDownloader v3.4.0"
      rcon --version | grep -q 0.10.3; pgrep --version; test -x /usr/local/lib/conan-server/healthcheck.sh
      crudini --version
+     test "$(locale charmap) $(su steam -c "locale charmap")" = "UTF-8 UTF-8"  # root scripts, server
      # Absences are written as if/fi: a negated command never trips errexit, so
      # "! command -v dotnet" would stay green even with dotnet installed.
      if command -v dotnet; then echo "dotnet is in the image" >&2; exit 1; fi

@@ -141,8 +141,9 @@ shutdown_server() {
       kill -SIGTERM "$pid"
     fi
 
+    # 150 s to save: less than the stop_grace_period of 180 s, after which Docker kills everything.
     local count=0
-    while [ $count -lt 30 ] && kill -0 "$pid" 2>/dev/null && ! server_has_saved "$pid"; do
+    while [ $count -lt 150 ] && kill -0 "$pid" 2>/dev/null && ! server_has_saved "$pid"; do
       sleep 1
       count=$((count + 1))
     done

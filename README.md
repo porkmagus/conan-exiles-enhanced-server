@@ -18,7 +18,7 @@ All images are Linux `amd64` containers, including the Wine one. ARM64 is not su
 
 > **Native limitation:** the native Linux server's listing in the in-game server browser has not been verified to work. `:latest` (Wine) is the tested default.
 
-Both are built on Ubuntu 26.04 LTS. Tags move when a change is merged to `main` and its CI passes.
+Both are built on Ubuntu 26.04 LTS. Tags move when a change is merged to `main` and its CI passes, and every weekend, when the images are rebuilt with Ubuntu's updates.
 
 ## Prerequisites
 
@@ -113,7 +113,7 @@ The Wine prefix lives inside the container, not in `server-files`, and is recrea
 - **Mods:** every start compares each mod's Workshop update time with the installed copy and downloads only changed mods. An update is downloaded into a copy of the mod that replaces it when complete, so it needs free disk space for that mod twice; if it fails, the installed copy is used. `ConanSandbox/Mods/modlist.txt` is rebuilt from `MODS`, in that order. If `MODS` is empty, no mods are loaded and a `modlist.txt` left by an earlier run is removed.
 - **Mod-update restart:** with `MOD_UPDATE_RESTART=true` a watchdog checks every 10 minutes, warns players over RCON, then restarts. If that update then fails to download, the watchdog does not restart for it again; the next start retries it.
 - **Scheduled restart:** with `RESTART_INTERVAL_HOURS` above `0`, the watchdog restarts the server once it is older than that and nobody is online.
-- **Restarting:** the server is stopped so that it saves the world, then the container exits and `restart: unless-stopped` starts it again. `stop_grace_period: 180s` gives it time to finish.
+- **Restarting:** the server is stopped so that it saves the world, then the container exits and `restart: unless-stopped` starts it again. The server is ended as soon as it has saved, or after 150 s; `stop_grace_period: 180s` leaves room for that.
 
 ## Hardening (optional)
 

@@ -12,8 +12,8 @@ ran, and the entry is only as good as the commit it was run against.
 | Check | What it proves |
 |---|---|
 | `lint` | every script parses (`bash -n`), ShellCheck is clean at warning level, the Compose file renders, there is exactly one, and the README copy matches it |
-| `smoke.sh` | base system (Ubuntu 26.04, amd64, no foreign architectures, `steam` at 1000:1000), WineHQ stable 11.0.0.0 WoW64 runs 64- and 32-bit code, the banner in the image is byte-identical to `scripts/branding` and is printed first, `Game.ini` keeps sections the container does not own, the `[RconPlugin]` keys and `AdminPassword` are written, the newer copy of a config file wins in both directions between `LinuxServer` and `WindowsServer`, an empty `MODS` removes a stale `modlist.txt`, the `steam` user cannot write to the scripts that root runs, or to any folder above them, the healthcheck fails with nothing listening and succeeds when a UDP reply arrives on the query port, mod IDs and Workshop replies are parsed as intended, `PUID`/`PGID` are applied and a missing server is reported with a non-zero exit |
-| `lifecycle.sh` | stop and restart logic with stand-in servers: graceful stop (Wine and native), a Wine process that outlives the graceful wait (also when the previous run left a finished log), a server that hangs after saving is ended once it has saved and not before, a second stop during the first sends no second SIGINT, the server is asked to save even if the stop marker cannot be written, "server not found", scheduled restart when empty, scheduled restart with a lingering process, no restart while players are online, mod-update restart with warnings, no restart for a mod that never installed, no scheduled restart when RCON does not answer or its reply is blank, `RESTART_INTERVAL_HOURS` and `RESTART_WARNING_MINUTES` that are not whole numbers fall back to their defaults with a warning, a config file that cannot be edited is reported and left as it was, a failed first download exits, an update that cannot reach Steam starts the installed files, a download that broke off part-way is not started (also not on a later start without Steam) until one finishes, `modlist.txt` follows `MODS` order and leaves out a mod whose download broke off, a mod update that breaks off leaves the installed copy unchanged and in use and is not restarted for again but is retried on the next start, a stop that arrives while the start script is still downloading (it must end within 10 s, with `docker stop` returning 0 and no OOM or exit 137), Xvfb runs again after a container restart that left its lock file behind (Wine image), and `docker stop` with a server running reaching it as SIGINT (Wine) or SIGTERM (native) |
+| `smoke.sh` | base system (Ubuntu 26.04, amd64, no foreign architectures, `steam` at 1000:1000), a UTF-8 locale for the root scripts and the server, WineHQ stable 11.0.0.0 WoW64 runs 64- and 32-bit code, the banner in the image is byte-identical to `scripts/branding` and is printed first, `Game.ini` keeps sections the container does not own, the `[RconPlugin]` keys and `AdminPassword` are written, the newer copy of a config file wins in both directions between `LinuxServer` and `WindowsServer`, an empty `MODS` removes a stale `modlist.txt`, the `steam` user cannot write to the scripts that root runs, or to any folder above them, the healthcheck fails with nothing listening and succeeds when a UDP reply arrives on the query port, mod IDs and Workshop replies are parsed as intended, `PUID`/`PGID` are applied and a missing server is reported with a non-zero exit |
+| `lifecycle.sh` | stop and restart logic with stand-in servers: graceful stop (Wine and native), a Wine process that outlives the graceful wait (also when the previous run left a finished log), a server that hangs after saving is ended once it has saved and not before, also when the save takes over 30 s, a second stop during the first sends no second SIGINT, the server is asked to save even if the stop marker cannot be written, "server not found", scheduled restart when empty, scheduled restart with a lingering process, no restart while players are online, mod-update restart with warnings, no restart for a mod that never installed, no scheduled restart when RCON does not answer or its reply is blank, `RESTART_INTERVAL_HOURS` and `RESTART_WARNING_MINUTES` that are not whole numbers fall back to their defaults with a warning, a config file that cannot be edited is reported and left as it was, a failed first download exits, an update that cannot reach Steam starts the installed files, a download that broke off part-way is not started (also not on a later start without Steam) until one finishes, `modlist.txt` follows `MODS` order and leaves out a mod whose download broke off, a mod update that breaks off leaves the installed copy unchanged and in use and is not restarted for again but is retried on the next start, a stop that arrives while the start script is still downloading (it must end within 10 s, with `docker stop` returning 0 and no OOM or exit 137), Xvfb runs again after a container restart that left its lock file behind (Wine image), and `docker stop` with a server running reaching it as SIGINT (Wine) or SIGTERM (native) |
 | registry rehearsal | the tested image can be pushed by tag to a registry, and carries the committing SHA in `org.opencontainers.image.revision` |
 | build cache | both variants import and export BuildKit layers through the GitHub Actions cache, scoped `native` / `wine`; a cache entry only satisfies a layer whose command, base digest and copied inputs are identical |
 
@@ -50,9 +50,11 @@ was at the time that layer was first built.
 
 The first layer installs Ubuntu's pending updates (`apt-get upgrade`). On
 2026-12-14 a build without it had 22 (native) and 18 (Wine) updates pending, most
-of them security updates; a native build with it had none. CI passes the ISO week
-as a build argument, so the cache keeps that layer for a week at most. Images are
-built only when something is merged, so a published image ages until the next merge.
+of them security updates; a native build with it had none. CI passes the week, counted
+from Sunday 00:00 UTC, as a build argument, so the cache keeps that layer for a week at
+most. A scheduled run every Sunday at 04:17 UTC builds, tests and publishes `main` again,
+so the published images get the pending updates weekly. GitHub turns the schedule off after
+60 days without activity in the repository; it is turned on again in the Actions tab.
 
 ## Real game, 2026-12-14
 
@@ -140,7 +142,8 @@ Four stops were traced by polling every file in `ConanSandbox/Saved`, at 4 CPUs 
 So `PreExit Game` comes before the save ends. The last log line, `ClientLoadingScreenStopped`,
 appears once per log and followed the last database write each time. The server is now ended
 when that line is there and the database files have been untouched for 2 s. Without that
-within 30 s, it is ended as before, with the `[WARN]`.
+within 30 s, it is ended as before, with the `[WARN]`. (Later raised to 150 s, tested with
+stand-ins only.)
 
 With that change, a world nobody had joined, one stop per row:
 
@@ -175,7 +178,8 @@ two stops per variant the server started again on the same files and answered A2
 | The native image appearing in the in-game server browser | direct connection works; the browser listing is a documented limitation of the native build |
 | A player joining the real server | the real-game runs above verified readiness over A2S and RCON only; no client joined |
 | A real mod update that fails part-way | tested with a stand-in DepotDownloader only; the real mod update above succeeded |
-| A stop whose save takes longer than 30 s | the server is ended at 30 s, as it always was, even if it is still saving. The slowest save seen took 17.5 s, for a new world on 0.15 CPU. Needs a large world on a slow host |
+| A real stop whose save takes longer than 30 s | the limit is 150 s, inside the 180 s `stop_grace_period`; a 35 s save was tested with a stand-in only. The slowest real save seen took 17.5 s, for a new world on 0.15 CPU. Needs a large world on a slow host |
+| The weekly scheduled publish | a schedule runs only from `main`, so the first one is the Sunday after it is merged. It uses the same jobs as a push to `main` |
 | Logo provenance beyond the commit that added it | `scripts/hamcult.png` was named and committed by the repository owner; the upstream repository contains no images at all, only a plain-text `branding` banner, so nothing in that file was copied from upstream |
 
 ## Known behaviour, not a defect
