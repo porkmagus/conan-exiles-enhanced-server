@@ -58,7 +58,7 @@ services:
 
 To use the native server, change the image tag to `:native`.
 
-**Arcane:** create a project named `conan-exiles-enhanced`, paste the Compose file above as the project's Compose file and the contents of `.env` as its environment file. Nothing else is needed. Arcane must run as the same UID/GID as `PUID`/`PGID` (default `1000:1000`) to edit the generated files.
+**Arcane:** create a project, paste the Compose file above as the project's Compose file and the contents of `.env` as its environment file. Nothing else is needed. Arcane names the project after the Compose `name:` (`conan-exiles-enhanced`). Change values later in the project's environment editor and redeploy; Arcane's file workspace does not allow editing `.env`. Arcane must run as the same UID/GID as `PUID`/`PGID` (default `1000:1000`) to edit the generated files.
 
 **`.env` rules** (they are Compose's rules, so they are the same in Arcane): spaces and commas need no quotes; wrap a value in single quotes if it contains `$` or `#` (for example `RCON_PASSWORD='pa$word#1'`), because an unquoted `$` is replaced and an unquoted ` #` starts a comment.
 
