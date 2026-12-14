@@ -61,12 +61,12 @@ else
     CONFIG_DIR="$LINUX_CONFIG"
 fi
 
-cat > "$CONFIG_DIR/Game.ini" << EOF
-[RconPlugin]
-RconEnabled=1
-RconPassword=${RCON_PASSWORD}
-RconPort=${RCON_PORT}
-EOF
+# The RCON section belongs to the container; the rest of Game.ini belongs to the
+# operator, so the keys are set in place instead of rewriting the file (the game
+# itself never writes the [RconPlugin] section).
+set_ini_value "$CONFIG_DIR/Game.ini" "RconPlugin" "RconEnabled" "1"
+set_ini_value "$CONFIG_DIR/Game.ini" "RconPlugin" "RconPassword" "${RCON_PASSWORD}"
+set_ini_value "$CONFIG_DIR/Game.ini" "RconPlugin" "RconPort" "${RCON_PORT}"
 
 if [ -n "${ADMIN_PASSWORD}" ]; then
     set_ini_value "$CONFIG_DIR/ServerSettings.ini" "ServerSettings" "AdminPassword" "${ADMIN_PASSWORD}"
@@ -121,6 +121,14 @@ if [ -n "${MODS}" ]; then
         fi
     done
     { [ "${#MODLIST[@]}" -eq 0 ] || printf '%s\n' "${MODLIST[@]}"; } > "$MODS_DIR/modlist.txt"
+else
+    # MODS is the list the server loads, so an empty MODS means no mods. A list
+    # left by an earlier run would keep those mods loaded, so it is removed.
+    MODS_DIR="$SERVER_FILES/ConanSandbox/Mods"
+    if [ -e "$MODS_DIR/modlist.txt" ]; then
+        rm -f "$MODS_DIR/modlist.txt"
+        Log MODS "MODS is empty; removed the mod list left by an earlier run"
+    fi
 fi
 
 if [ ! -f "$EXEC" ]; then
@@ -148,6 +156,7 @@ ARGS=(
 
 if [ -n "${SERVER_PASSWORD}" ]; then
     ARGS+=("-ServerPassword=${SERVER_PASSWORD}")
+    Log WARN "SERVER_PASSWORD is on the command line, and the game prints its command line in this log"
 fi
 
 /home/steam/server/watchdog.sh &
