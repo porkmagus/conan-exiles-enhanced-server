@@ -44,6 +44,25 @@ grep -q "Conan Exiles Enhanced Dedicated Server" <<< "$banner"
 if [ "$VARIANT" = "wine" ]; then grep -q " · wine-" <<< "$banner"; else grep -q " · native Linux" <<< "$banner"; fi
 if grep -q "$(printf '\033')" <<< "$banner"; then echo "escape bytes in a non-TTY banner" >&2; exit 1; fi
 
+echo "== A2S healthcheck: healthy only when something answers on the query port"
+run 'set -e
+     export QUERY_PORT=27099
+     ! /home/steam/server/healthcheck.sh
+     cat > /tmp/a2s.py <<PY
+import socket
+sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+sock.bind(("127.0.0.1", 27099))
+data, peer = sock.recvfrom(1024)
+sock.sendto(b"\xff\xff\xff\xffSource Engine Query\0", peer)
+PY
+     python3 /tmp/a2s.py &
+     ok=0
+     for _ in $(seq 20); do
+       if /home/steam/server/healthcheck.sh; then ok=1; break; fi
+       sleep 0.3
+     done
+     [ "$ok" = 1 ]'
+
 echo "== Mod list parsing and Workshop reply mapping (no network)"
 run '. /home/steam/server/functions.sh
      test "$(MODS="1, 2,,abc,1,../x,3" mod_ids quiet | tr "\n" " ")" = "1 2 3 "

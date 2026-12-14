@@ -93,5 +93,40 @@ fail=0
 for c in $cases; do
   if [ "$(cat "$tmp/$c.rc")" = 0 ]; then echo "PASS $c"; else echo "FAIL $c"; sed 's/^/    /' "$tmp/$c.out"; fail=1; fi
 done
+
+# The entrypoint's own SIGTERM path, which the in-container cases above cannot reach: a stop that
+# arrives while the start script is still downloading has to end the container, not wait out the
+# 180 s stop grace. The start script is replaced by a stand-in that reports it is running.
+echo "== Entrypoint stop during a download"
+stub=$(mktemp -d)
+printf '#!/bin/bash\necho STUB-DOWNLOAD-STARTED\nexec /bin/sleep 600\n' > "$stub/start.sh"
+chmod 755 "$stub/start.sh"
+name="cee-stop-$$"
+started=0
+if docker run -d --name "$name" -e PUID=1000 -e PGID=1000 -e UPDATE_ON_START=false \
+    -v "$stub/start.sh:/home/steam/server/start.sh:ro" "$IMAGE" > /dev/null 2>&1; then
+  for _ in $(seq 60); do
+    if docker logs "$name" 2>&1 | grep -q STUB-DOWNLOAD-STARTED; then started=1; break; fi
+    sleep 0.5
+  done
+  t0=$(date +%s)
+  docker stop -t 20 "$name" > /dev/null 2>&1
+  t1=$(date +%s)
+  took=$((t1 - t0))
+  docker logs "$name" 2>&1 | tail -3 | sed 's/^/    /'
+  echo "    stopped in ${took}s"
+  docker rm -f "$name" > /dev/null 2>&1
+  if [ "$started" != 1 ] || [ "$took" -gt 10 ]; then
+    echo "FAIL stop-while-downloading (started=$started took=${took}s)"
+    fail=1
+  else
+    echo "PASS stop-while-downloading"
+  fi
+else
+  echo "FAIL stop-while-downloading (container would not start)"
+  fail=1
+fi
+rm -rf "$stub"
+
 [ $fail = 0 ] && echo "lifecycle OK: $IMAGE"
 exit $fail
