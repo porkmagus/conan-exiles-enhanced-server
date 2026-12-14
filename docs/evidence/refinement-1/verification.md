@@ -1,7 +1,7 @@
 # Refinement I: verification
 
-2026-12-14. The change is not pushed, so **GitHub Actions has not run it**. Both images were built and
-tested on server2 (Ubuntu 26.04, Docker 29.10.2), in a folder, containers and ports of their own, with
+2026-12-14. GitHub Actions passed on PR #16 (run 49410913967). Both images were also built and tested on
+server2 (Ubuntu 26.04, Docker 29.10.2), in a folder, containers and ports of their own, with
 ports open to that host only. No human client joined. No production server was used.
 
 ## Test scripts in containers
@@ -34,6 +34,7 @@ Wine unless stated, real DepotDownloader, Workshop and network, no time shortene
 | The same folder, no network | refused, waits |
 | The same folder, network cut for 40 s during the download | finished, 1617 MB downloaded, `[READY]` |
 | Mod update on a full disk (4 MB tmpfs; the game was a stand-in) | installed copy used, its checksum unchanged; the published image did the same |
+| Backup of `Saved` unpacked beside installed game files, without mods | both mods downloaded before the start, `[READY]`, `integrity_check` is `ok` |
 | World database after the stops | `PRAGMA integrity_check` is `ok` |
 | Steam query | the real game, both variants, answered without a challenge, so that path is tested with a stand-in only |
 
@@ -45,7 +46,6 @@ finding 18 in [audit.md](audit.md). After the fix both images were built and tes
 
 | Check | Needs |
 |---|---|
-| The GitHub workflow with this change | a push |
 | A mod replacement killed at the exact moment, with the real tools | tested with real `mv` and a stand-in download only |
 | A save that takes long; a large world; 46 mods | a sanitized world and the approved mod list |
 | The log in Arcane's and Portainer's viewers | a screenshot from the owner |

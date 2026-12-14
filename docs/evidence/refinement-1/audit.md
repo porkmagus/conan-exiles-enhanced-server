@@ -50,7 +50,6 @@ game, is in [verification.md](verification.md).
 
 | Priority | Item | Done when |
 |---|---|---|
-| P0 | Run CI on this change. Its build and both test scripts passed on a Docker host, not in GitHub Actions | The workflow is green |
 | P1 | **Decision:** `-validate` reads all 4.83 GB on every start. DepotDownloader skips that without `-validate`, and validates by itself after an interrupted run. On a SATA SSD it took 21 s against 6 s. What is lost is the repair of files damaged on disk, which `docs/configuration.md` promises | The owner chooses |
 | P1 | **Decision:** automatic world backup before a game or mod update. Proposal: before such an update, while the server is stopped, copy each `Saved/*.db` with SQLite's backup API, plus `Config` and `modlist.txt`, to `server-files/backups`; check it with `PRAGMA quick_check`; publish it by rename; keep the last 3; skip it with a warning if less than twice its size is free. Legacy does the same with a schedule. The game already keeps copies of its own, `game_0_backup_N.db`: one more appeared at each start, 7 so far, and where it stops is not known. They are beside the world, so they do not help if that folder is lost. The proposal is not built, because it adds disk use and a retention rule | The owner agrees to the location, the number kept, and what happens when space is short; a restore into a clean install is tested |
 | P1 | Benchmarks in [benchmarks.md](benchmarks.md) marked unavailable | Run on a test host with the approved mod list and world |
