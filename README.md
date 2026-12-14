@@ -18,7 +18,7 @@ All images are Linux `amd64` containers, including the Wine one. ARM64 is not su
 
 > **Native limitation:** the native Linux server's listing in the in-game server browser has not been verified to work. `:latest` (Wine) is the tested default.
 
-Both are built on Ubuntu 26.04 LTS. Tags move when a change is merged to `main` and its CI passes.
+Both are built on Ubuntu 26.04 LTS. Tags move when a change is merged to `main` and its CI passes, and every weekend, when the images are rebuilt with Ubuntu's updates.
 
 ## Prerequisites
 

@@ -2,13 +2,16 @@ name: CI
 
 # Every run lints, builds and smoke-tests both images, then pushes each tested
 # image to a throwaway local registry to prove the publish steps. Pull requests
-# write nothing to GHCR. A push to main also publishes the tested images:
+# write nothing to GHCR. A push to main, and the weekly run that picks up Ubuntu's
+# updates, also publish the tested images:
 # :latest and :wine are the Wine image, :native is the native image.
 on:
   pull_request:
   push:
     branches:
       - main
+  schedule:
+    - cron: "17 4 * * 0" # UTC: Saturday 22:17 in US Central (23:17 in summer)
 
 permissions:
   contents: read
@@ -64,7 +67,8 @@ jobs:
         id: now
         run: |
           echo "created=$(date -u +%FT%TZ)" >> "$GITHUB_OUTPUT"
-          echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+          # ISO week of tomorrow, so that a new week starts with the Sunday (UTC) weekly run.
+          echo "week=$(date -u -d tomorrow +%G-W%V)" >> "$GITHUB_OUTPUT"
       - name: Build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -104,10 +108,10 @@ jobs:
             echo "rehearsal $tag $digest revision=$revision" | tee -a "$GITHUB_STEP_SUMMARY"
           done
       - name: Save the tested image for publishing
-        if: github.event_name == 'push'
+        if: github.event_name != 'pull_request'
         run: docker save "$IMAGE:${{ matrix.variant }}-tested" | gzip -1 > image-${{ matrix.variant }}.tar.gz
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name == 'push'
+        if: github.event_name != 'pull_request'
         with:
           name: image-${{ matrix.variant }}
           path: image-${{ matrix.variant }}.tar.gz
@@ -116,7 +120,7 @@ jobs:
 
   publish:
     needs: build
-    if: github.event_name == 'push'
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     permissions:
       contents: read

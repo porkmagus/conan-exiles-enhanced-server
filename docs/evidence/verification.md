@@ -50,9 +50,11 @@ was at the time that layer was first built.
 
 The first layer installs Ubuntu's pending updates (`apt-get upgrade`). On
 2026-12-14 a build without it had 22 (native) and 18 (Wine) updates pending, most
-of them security updates; a native build with it had none. CI passes the ISO week
-as a build argument, so the cache keeps that layer for a week at most. Images are
-built only when something is merged, so a published image ages until the next merge.
+of them security updates; a native build with it had none. CI passes the week, counted
+from Sunday 00:00 UTC, as a build argument, so the cache keeps that layer for a week at
+most. A scheduled run every Sunday at 04:17 UTC builds, tests and publishes `main` again,
+so the published images get the pending updates weekly. GitHub turns the schedule off after
+60 days without activity in the repository; it is turned on again in the Actions tab.
 
 ## Real game, 2026-12-14
 
@@ -177,6 +179,7 @@ two stops per variant the server started again on the same files and answered A2
 | A player joining the real server | the real-game runs above verified readiness over A2S and RCON only; no client joined |
 | A real mod update that fails part-way | tested with a stand-in DepotDownloader only; the real mod update above succeeded |
 | A real stop whose save takes longer than 30 s | the limit is 150 s, inside the 180 s `stop_grace_period`; a 35 s save was tested with a stand-in only. The slowest real save seen took 17.5 s, for a new world on 0.15 CPU. Needs a large world on a slow host |
+| The weekly scheduled publish | a schedule runs only from `main`, so the first one is the Sunday after it is merged. It uses the same jobs as a push to `main` |
 | Logo provenance beyond the commit that added it | `scripts/hamcult.png` was named and committed by the repository owner; the upstream repository contains no images at all, only a plain-text `branding` banner, so nothing in that file was copied from upstream |
 
 ## Known behaviour, not a defect
