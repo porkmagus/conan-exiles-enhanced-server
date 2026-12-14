@@ -1,6 +1,6 @@
 #!/bin/bash
 # shellcheck source=scripts/functions.sh
-source "/home/steam/server/functions.sh"
+source "/usr/local/lib/conan-server/functions.sh"
 
 SERVER_FILES="/home/steam/server-files"
 
@@ -11,11 +11,6 @@ QUERY_PORT="${QUERY_PORT:-27015}"
 RCON_PORT="${RCON_PORT:-25575}"
 MAX_PLAYERS="${MAX_PLAYERS:-40}"
 SERVER_NAME="${SERVER_NAME:-Conan Exiles Enhanced Server}"
-SERVER_PASSWORD="${SERVER_PASSWORD:-}"
-RCON_PASSWORD="${RCON_PASSWORD:-}"
-
-ADMIN_PASSWORD="${ADMIN_PASSWORD:-}"
-MODS="${MODS:-}"
 MAP="${MAP:-/Game/Maps/ConanSandbox/ConanSandbox}"
 
 if [ "${WINE}" = "true" ]; then
@@ -24,10 +19,26 @@ else
     EXEC="$SERVER_FILES/ConanSandboxServer.sh"
 fi
 
+# Marks an update that has not finished. DepotDownloader writes files in place, so any file newer
+# than the mark may be incomplete. Saves and settings are not its files.
+UPDATE_MARK="$SERVER_FILES/.update-unfinished"
+update_touched_files() {
+    [ -n "$(find "$SERVER_FILES" -type f -newer "$UPDATE_MARK" -not -path "$SERVER_FILES/.DepotDownloader/*" \
+        -not -path "$SERVER_FILES/ConanSandbox/Saved/*" -print -quit)" ]
+}
+
 if [ "${UPDATE_ON_START:-true}" = "true" ]; then
+    # A mark left by an earlier unfinished update stays, with its time.
+    [ -e "$UPDATE_MARK" ] || touch "$UPDATE_MARK"
     if install; then
+        rm -f "$UPDATE_MARK"
         Log OK "Server files are up to date"
+    elif update_touched_files; then
+        Log ERROR "Server download failed part-way, so the server files are incomplete; not starting them"
+        Log INFO "Docker restarts this container, and the download continues where it stopped."
+        exit 1
     elif [ -f "$EXEC" ]; then
+        rm -f "$UPDATE_MARK"
         Log WARN "Server update failed; starting the files already installed"
     else
         Log ERROR "Server download failed and no server is installed"
@@ -73,7 +84,6 @@ if [ -n "${ADMIN_PASSWORD}" ]; then
 fi
 
 if [ -n "${MODS}" ]; then
-    MODS_DIR="$SERVER_FILES/ConanSandbox/Mods"
     mkdir -p "$MODS_DIR"
     mapfile -t MOD_IDS < <(mod_ids warn)
     Log MODS "Checking ${#MOD_IDS[@]} mod(s)"
@@ -87,6 +97,11 @@ if [ -n "${MODS}" ]; then
         [ "${#MOD_LATEST[@]}" -gt 0 ] || Log WARN "Could not read the Workshop update times; mods will be validated"
     fi
 
+    # DepotDownloader patches files in place, so an installed mod is updated in a copy that replaces it
+    # only when the download succeeds.
+    MOD_COPY="$MODS_DIR/.updating"
+    rm -rf "$MOD_COPY"
+
     MODLIST=()
     for MOD_ID in "${MOD_IDS[@]}"; do
         MOD_DIR="$MODS_DIR/$MOD_ID"
@@ -97,16 +112,30 @@ if [ -n "${MODS}" ]; then
             USABLE=true
         else
             Log MODS "Downloading mod $MOD_ID"
+            # A first download has nothing to protect: it stays in place, so a retry continues it.
+            TARGET="$MOD_DIR"
+            if [ -s "$MOD_DIR/.updated" ]; then
+                TARGET="$MOD_COPY"
+                cp -a "$MOD_DIR" "$TARGET"
+            fi
             # DepotDownloader exits 0 for a Workshop ID it has nothing to download, so a PAK must exist too.
-            if OUT=$(/depotdownloader/DepotDownloader -app 440900 -pubfile "$MOD_ID" -dir "$MOD_DIR" -validate 2>&1) \
-                && [ -n "$(find "$MOD_DIR" -name "*.pak" -print -quit)" ]; then
+            if OUT=$(/depotdownloader/DepotDownloader -app 440900 -pubfile "$MOD_ID" -dir "$TARGET" -validate 2>&1) \
+                && [ -n "$(find "$TARGET" -name "*.pak" -print -quit)" ]; then
+                if [ "$TARGET" != "$MOD_DIR" ]; then
+                    rm -rf "$MOD_DIR"
+                    mv "$TARGET" "$MOD_DIR"
+                fi
+                rm -f "$MOD_DIR/.failed"
                 [ -z "$LATEST" ] || echo "$LATEST" > "$MOD_DIR/.updated"
                 Log OK "Mod $MOD_ID installed"
                 USABLE=true
             else
                 Log ERROR "Mod $MOD_ID download failed: $(grep -aiE 'error|unable|fail' <<< "$OUT" | tail -n 1)"
                 # A copy that was fully installed before is still used; a partial first download is not.
+                rm -rf "$MOD_COPY"
                 if [ -s "$MOD_DIR/.updated" ]; then
+                    # The watchdog does not restart again for this same update.
+                    echo "$LATEST" > "$MOD_DIR/.failed"
                     Log WARN "Mod $MOD_ID: using the copy already installed"
                     USABLE=true
                 else
@@ -124,7 +153,6 @@ if [ -n "${MODS}" ]; then
 else
     # MODS is the list the server loads, so an empty MODS means no mods. A list
     # left by an earlier run would keep those mods loaded, so it is removed.
-    MODS_DIR="$SERVER_FILES/ConanSandbox/Mods"
     if [ -e "$MODS_DIR/modlist.txt" ]; then
         rm -f "$MODS_DIR/modlist.txt"
         Log MODS "MODS is empty; removed the mod list left by an earlier run"
@@ -156,13 +184,15 @@ ARGS=(
 
 if [ -n "${SERVER_PASSWORD}" ]; then
     ARGS+=("-ServerPassword=${SERVER_PASSWORD}")
-    Log WARN "SERVER_PASSWORD is on the command line, and the game prints its command line in this log"
+    Log WARN "SERVER_PASSWORD is on the command line, which the game writes to its log"
 fi
 
-/home/steam/server/watchdog.sh &
+/usr/local/lib/conan-server/watchdog.sh &
 
 if [ "${WINE}" = "true" ]; then
     export WINEPREFIX=/home/steam/.wine WINEDEBUG=-all WINEDLLOVERRIDES="mscoree,mshtml=" DISPLAY=:99
+    # A restarted container still has the lock of the Xvfb that was killed with it.
+    rm -f /tmp/.X99-lock
     Xvfb :99 &
     exec wine "$EXEC" "${ARGS[@]}"
 fi

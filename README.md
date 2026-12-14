@@ -66,21 +66,21 @@ To use the native server, change the image tag to `:native`.
 
 | Variable | Default | Info |
 |----------|---------|------|
-| `PUID` / `PGID` | `1000` | User and group ID that own the files in `server-files` and run the server. |
+| `PUID` / `PGID` | `1000` | User and group ID that own the files in `server-files` and run the server. Required: the default comes from `.env.example`, and the container exits if they are not set. |
 | `UPDATE_ON_START` | `true` | Download and validate the server files on every start. `false` skips it, so it has to be `true` for the first start. |
 | `PORT` | `7777` | UDP game port. The pinger port is always `PORT`+1. |
 | `QUERY_PORT` | `27015` | UDP Steam query port (server browser). |
 | `RCON_PORT` | `25575` | TCP RCON port. |
 | `MAX_PLAYERS` | `40` | Maximum players. |
 | `SERVER_NAME` | `Conan Exiles Enhanced Server` | Name shown in the server browser. |
-| `SERVER_PASSWORD` | empty | Join password. Empty means a public server. The game prints its own command line, password included, in its startup log, so the container warns when this is set. |
+| `SERVER_PASSWORD` | empty | Join password. Empty means a public server. The game writes its command line, password included, to `ConanSandbox/Saved/Logs/ConanSandbox.log`, and `:native` also to the container log, so the container warns when this is set. |
 | `RCON_PASSWORD` | empty | RCON password. Needed for restart warnings and empty-server detection. |
 | `ADMIN_PASSWORD` | empty | In-game admin password, written to `ServerSettings.ini` when set. |
 | `MODS` | empty | Comma-separated Steam Workshop IDs, in load order (for example `3722388367,3720904511`). |
 | `MAP` | `/Game/Maps/ConanSandbox/ConanSandbox` | Map to load. For a modded map, add its mod to `MODS` and set its map path. |
 | `MOD_UPDATE_RESTART` | `false` | `true` restarts the server when a mod in `MODS` gets a Workshop update (checked every 10 minutes). |
-| `RESTART_WARNING_MINUTES` | `5` | Minutes of in-game warning before a mod-update restart. |
-| `RESTART_INTERVAL_HOURS` | `0` | Restart once the server has run this many hours and no players are online. `0` disables it. |
+| `RESTART_WARNING_MINUTES` | `5` | Whole minutes of in-game warning before a mod-update restart. |
+| `RESTART_INTERVAL_HOURS` | `0` | Restart once the server has run this many whole hours and no players are online. `0` disables it. |
 
 If you change `PORT`, `QUERY_PORT` or `RCON_PORT`, change the matching `ports:` lines in the Compose file too.
 
@@ -110,16 +110,26 @@ The Wine prefix lives inside the container, not in `server-files`, and is recrea
 ## Updates, mods and restarts
 
 - **Server updates:** with `UPDATE_ON_START=true` every start runs DepotDownloader against the Steam depot and downloads what changed.
-- **Mods:** every start compares each mod's Workshop update time with the installed copy and downloads only changed mods. `ConanSandbox/Mods/modlist.txt` is rebuilt from `MODS`, in that order. If `MODS` is empty, no mods are loaded and a `modlist.txt` left by an earlier run is removed.
-- **Mod-update restart:** with `MOD_UPDATE_RESTART=true` a watchdog checks every 10 minutes, warns players over RCON, then restarts.
+- **Mods:** every start compares each mod's Workshop update time with the installed copy and downloads only changed mods. An update is downloaded into a copy of the mod that replaces it when complete, so it needs free disk space for that mod twice; if it fails, the installed copy is used. `ConanSandbox/Mods/modlist.txt` is rebuilt from `MODS`, in that order. If `MODS` is empty, no mods are loaded and a `modlist.txt` left by an earlier run is removed.
+- **Mod-update restart:** with `MOD_UPDATE_RESTART=true` a watchdog checks every 10 minutes, warns players over RCON, then restarts. If that update then fails to download, the watchdog does not restart for it again; the next start retries it.
 - **Scheduled restart:** with `RESTART_INTERVAL_HOURS` above `0`, the watchdog restarts the server once it is older than that and nobody is online.
 - **Restarting:** the server is stopped so that it saves the world, then the container exits and `restart: unless-stopped` starts it again. `stop_grace_period: 180s` gives it time to finish.
+
+## Hardening (optional)
+
+Both images run with `no-new-privileges` and with only these capabilities, which root needs to set the file owner, switch to the server's user and stop the server. Add to the service in the Compose file:
+
+```
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID, KILL]
+```
 
 ## Logs
 
 `docker compose ps` shows the container `healthy` once something answers on `QUERY_PORT`: the healthcheck sends one Steam A2S_INFO query and waits for a reply. It does not parse the reply, so it says the port is being served, not that a client could join yet.
 
-`docker compose logs -f` shows plain text with fixed labels: `[INIT]`, `[UPDATE]`, `[MODS]`, `[START]`, `[STOP]`, `[ OK ]`, `[WARN]`, `[ERROR]`. Colour is used only on an interactive terminal, and `NO_COLOR` turns it off. The game's own log follows the `[START]` line. Arcane's log viewer normalises what it displays — it trims leading spaces from every line and folds blank lines into `+N` groups — so the banner can look misaligned there. `docker compose logs`, `docker logs` and Arcane's log download show the stream itself.
+`docker compose logs -f` shows plain text with fixed labels: `[INIT]`, `[UPDATE]`, `[MODS]`, `[START]`, `[STOP]`, `[RESTART]`, `[ OK ]`, `[INFO]`, `[WARN]`, `[ERROR]`. Colour is used only on an interactive terminal, and `NO_COLOR` turns it off. The game's own log follows the `[START]` line. Arcane's log viewer normalises what it displays — it trims leading spaces from every line and folds blank lines into `+N` groups — so the banner can look misaligned there. `docker compose logs`, `docker logs` and Arcane's log download show the stream itself.
 
 ## Troubleshooting
 
@@ -127,9 +137,9 @@ The Wine prefix lives inside the container, not in `server-files`, and is recrea
 - **Server not in the browser or can't be joined:** forward UDP `7777`, `7778` and `27015` and allow them in your firewall. The native image has a known server-browser limitation (see Images). Try a direct connection to `host:7777`.
 - **RCON not connecting:** set `RCON_PASSWORD`, and connect from the host (`127.0.0.1`) unless you changed the Compose port line.
 - **A mod did not load:** look for `[MODS]` and `[ERROR]` lines. A mod that failed to download is reported by ID; the server still starts.
-- **Logs shared in public:** remove `SERVER_PASSWORD` first; the game echoes its command line in the startup log.
+- **Logs shared in public:** remove `SERVER_PASSWORD` first; the game writes its command line to its log file, and `:native` also to the container log.
 - **A password with `$` or `#` is wrong:** see the `.env` rules above.
-- **Download failed:** `[ERROR]` lines from the update step name the failure. A first install that fails exits, and Docker retries it. If an update fails and a server is already installed, the existing files are started and a warning is shown.
+- **Download failed:** `[ERROR]` lines from the update step name the failure. A first install that fails exits, and Docker retries it. If an update cannot reach Steam and a server is already installed, the existing files are started and a warning is shown. If a download breaks off after changing files, the server is not started, because its files may be incomplete: the container exits and Docker retries until the download finishes.
 - **`Nothing to start` and the container restarts:** `UPDATE_ON_START=false` was set before anything was installed. Set it to `true`, or point the `server-files` volume at an existing install, then restart.
 
 ## What has been verified

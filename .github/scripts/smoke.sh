@@ -14,7 +14,7 @@ run 'set -e; . /etc/os-release; test "$VERSION_ID" = "26.04"; test "$(dpkg --pri
      test -z "$(dpkg --print-foreign-architectures)"
      test "$(id -u steam):$(id -g steam)" = 1000:1000
      /depotdownloader/DepotDownloader | head -1 | grep -q "DepotDownloader v3.4.0"
-     rcon --version | grep -q 0.10.3; pgrep --version; test -x /home/steam/server/healthcheck.sh
+     rcon --version | grep -q 0.10.3; pgrep --version; test -x /usr/local/lib/conan-server/healthcheck.sh
      crudini --version
      # Absences are written as if/fi: a negated command never trips errexit, so
      # "! command -v dotnet" would stay green even with dotnet installed.
@@ -41,6 +41,16 @@ else
          if dpkg -l | grep -qi wine; then echo "wine packages are in the native image" >&2; exit 1; fi'
 fi
 
+echo "== The steam user cannot change the scripts root runs, also after a start"
+run 'set -e; dir=$PWD; test -x "$dir/init.sh"
+     PUID=1000 PGID=1000 UPDATE_ON_START=false "$dir/init.sh" > /dev/null 2>&1 || true
+     for path in "$dir"/*.sh; do
+       while [ "$path" != / ]; do
+         if su steam -c "test -w $path"; then echo "steam can write to $path" >&2; exit 1; fi
+         path=$(dirname "$path")
+       done
+     done'
+
 echo "== Startup banner: the approved asset is in the image, once, byte for byte"
 asset="$(dirname "$0")/../../scripts/branding"
 test "$(docker run --rm --entrypoint sha256sum "$IMAGE" /branding | cut -d' ' -f1)" = "$(sha256sum "$asset" | cut -d' ' -f1)"
@@ -59,7 +69,7 @@ echo "== A2S healthcheck: answers only when something replies on the query port"
 # arriving, not about A2S protocol validity or the server browser.
 run 'set -e
      export QUERY_PORT=27099
-     if /home/steam/server/healthcheck.sh; then echo "healthy with nothing listening" >&2; exit 1; fi
+     if /usr/local/lib/conan-server/healthcheck.sh; then echo "healthy with nothing listening" >&2; exit 1; fi
      cat > /tmp/a2s.py <<PY
 import socket
 sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -70,14 +80,14 @@ PY
      python3 /tmp/a2s.py &
      ok=0
      for _ in $(seq 20); do
-       if /home/steam/server/healthcheck.sh; then ok=1; break; fi
+       if /usr/local/lib/conan-server/healthcheck.sh; then ok=1; break; fi
        sleep 0.3
      done
      [ "$ok" = 1 ]'
 
 echo "== Mod list parsing and Workshop reply mapping (no network)"
 run 'set -e
-     . /home/steam/server/functions.sh
+     . /usr/local/lib/conan-server/functions.sh
      test "$(MODS="1, 2,,abc,1,../x,3" mod_ids quiet | tr "\n" " ")" = "1 2 3 "
      curl() { echo "{\"response\":{\"publishedfiledetails\":[{\"publishedfileid\":\"111\",\"result\":1,\"children\":[{\"publishedfileid\":\"999\",\"sortorder\":1}],\"time_updated\":1700000001},{\"publishedfileid\":\"222\",\"result\":9},{\"publishedfileid\":\"333\",\"result\":1,\"time_updated\":1700000003}]}}"; }
      test "$(get_mod_times 111 222 333 | tr "\n" ";")" = "111 1700000001;333 1700000003;"'
@@ -87,13 +97,17 @@ parent=$(mktemp -d)
 dir=$parent/server-files
 cfg=LinuxServer
 if [ "$VARIANT" = "wine" ]; then cfg=WindowsServer; fi
-mkdir -p "$dir/ConanSandbox/Saved/Config/$cfg" "$dir/ConanSandbox/Mods"
+mkdir -p "$dir/ConanSandbox/Saved/Config/"{Linux,Windows}Server "$dir/ConanSandbox/Mods"
 # Config the operator owns has to survive a start, and an empty MODS means no mods.
 printf '[OtherSection]\nHarvestAmountMultiplier=3\n[RconPlugin]\nRconPassword=old\n' \
     > "$dir/ConanSandbox/Saved/Config/$cfg/Game.ini"
+# The newer copy of a config file wins, whichever folder it is in.
+conf="$dir/ConanSandbox/Saved/Config"
+echo old > "$conf/LinuxServer/Engine.ini"; echo new > "$conf/WindowsServer/Engine.ini"; touch -d '1 hour ago' "$conf/LinuxServer/Engine.ini"
+echo new > "$conf/LinuxServer/Input.ini"; echo old > "$conf/WindowsServer/Input.ini"; touch -d '1 hour ago' "$conf/WindowsServer/Input.ini"
 printf 'stale\n' > "$dir/ConanSandbox/Mods/modlist.txt"
 set +e
-out=$(docker run --rm -e PUID=1234 -e PGID=2345 -e UPDATE_ON_START=false -e RCON_PASSWORD=pw \
+out=$(docker run --rm -e PUID=1234 -e PGID=2345 -e UPDATE_ON_START=false -e RCON_PASSWORD=pw -e RCON_PORT=25599 -e ADMIN_PASSWORD=adm \
     -v "$dir:/home/steam/server-files" "$IMAGE" 2>&1)
 rc=$?
 set -e
@@ -105,6 +119,10 @@ grep -q "Set UPDATE_ON_START=true for the first start" <<< "$out"
 game="$dir/ConanSandbox/Saved/Config/$cfg/Game.ini"
 grep -qx "HarvestAmountMultiplier=3" "$game"
 grep -qE "^RconPassword *= *pw$" "$game"
+grep -qE "^RconEnabled *= *1$" "$game"
+grep -qE "^RconPort *= *25599$" "$game"
+grep -qE "^AdminPassword *= *adm$" "$dir/ConanSandbox/Saved/Config/$cfg/ServerSettings.ini"
+test "$(cat "$conf"/{Linux,Windows}Server/{Engine,Input}.ini | sort -u)" = new
 test ! -e "$dir/ConanSandbox/Mods/modlist.txt"
 test "$(docker run --rm -v "$dir:/d" --entrypoint stat "$IMAGE" -c %u:%g /d/steam_appid.txt)" = 1234:2345
 docker run --rm -v "$parent:/p" --entrypoint rm "$IMAGE" -rf /p/server-files

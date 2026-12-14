@@ -1,6 +1,6 @@
 #!/bin/bash
 # shellcheck source=scripts/functions.sh
-source "/home/steam/server/functions.sh"
+source "/usr/local/lib/conan-server/functions.sh"
 
 Banner
 Log INIT "Setting file permissions"
@@ -28,7 +28,7 @@ term_handler() {
 trap 'term_handler' SIGTERM
 
 # The start script runs as steam: it updates the server, then becomes the server.
-su steam -c /home/steam/server/start.sh &
+su steam -c /usr/local/lib/conan-server/start.sh &
 
 killpid="$!"
 wait "$killpid"

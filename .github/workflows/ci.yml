@@ -24,7 +24,7 @@ jobs:
   lint:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Shell syntax (each file) and ShellCheck
         run: |
           for f in scripts/*.sh .github/scripts/*.sh; do bash -n "$f"; done
@@ -43,7 +43,7 @@ jobs:
     runs-on: ubuntu-24.04
     services:
       registry:
-        image: registry:2
+        image: registry:3
         ports:
           - 5000:5000
     strategy:
@@ -58,24 +58,33 @@ jobs:
             tags: latest wine
             description: Conan Exiles Enhanced dedicated server, Windows build under WineHQ stable on Linux amd64
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build date and week
+        id: now
+        run: |
+          echo "created=$(date -u +%FT%TZ)" >> "$GITHUB_OUTPUT"
+          echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
       - name: Build
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64
-          build-args: WINE=${{ matrix.wine }}
+          build-args: |
+            WINE=${{ matrix.wine }}
+            OS_UPDATES_WEEK=${{ steps.now.outputs.week }}
           tags: ${{ env.IMAGE }}:${{ matrix.variant }}-tested
           labels: |
             org.opencontainers.image.description=${{ matrix.description }}
             org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.created=${{ steps.now.outputs.created }}
           # Layer cache only. BuildKit keys every layer on its full input -- the base
           # digest, the command string and the files copied into it -- so a changed
           # apt list, pin, checksum or script misses the cache and runs normally.
           # A hit reuses an identical layer built by an earlier run; it does not
           # refresh it, so an unchanged layer is exactly as current as its source
-          # was when that layer was first built.
+          # was when that layer was first built. OS_UPDATES_WEEK is part of the
+          # first layer's input, so it and the layers after it are rebuilt at least weekly.
           cache-from: type=gha,scope=${{ matrix.variant }}
           cache-to: type=gha,mode=max,scope=${{ matrix.variant }}
           load: true
@@ -97,7 +106,7 @@ jobs:
       - name: Save the tested image for publishing
         if: github.event_name == 'push'
         run: docker save "$IMAGE:${{ matrix.variant }}-tested" | gzip -1 > image-${{ matrix.variant }}.tar.gz
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name == 'push'
         with:
           name: image-${{ matrix.variant }}
@@ -122,12 +131,12 @@ jobs:
           head=$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}" refs/heads/main | cut -f1)
           if [ "$head" = "$GITHUB_SHA" ]; then echo "publish=true" >> "$GITHUB_OUTPUT"
           else echo "main is at $head, not $GITHUB_SHA: a newer run publishes" | tee -a "$GITHUB_STEP_SUMMARY"; fi
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: steps.current.outputs.publish == 'true'
         with:
           pattern: image-*
           merge-multiple: true
-      - uses: docker/login-action@v3
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         if: steps.current.outputs.publish == 'true'
         with:
           registry: ghcr.io

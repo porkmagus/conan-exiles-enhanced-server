@@ -11,16 +11,22 @@ ran, and the entry is only as good as the commit it was run against.
 
 | Check | What it proves |
 |---|---|
-| `lint` | every script parses (`bash -n`), the Compose file matches the README copy, the banner asset is the approved one, tags are the expected ones |
-| `smoke.sh` | base system (Ubuntu 26.04, amd64, no foreign architectures, `steam` at 1000:1000), WineHQ stable 11.0.0.0 WoW64 runs 64- and 32-bit code, the banner in the image is byte-identical to `scripts/branding` and is printed first, `Game.ini` keeps sections the container does not own, an empty `MODS` removes a stale `modlist.txt`, the healthcheck fails with nothing listening and succeeds when a UDP reply arrives on the query port, mod IDs and Workshop replies are parsed as intended, `PUID`/`PGID` are applied and a missing server is reported with a non-zero exit |
-| `lifecycle.sh` | stop and restart logic with stand-in servers: graceful stop (Wine and native), a Wine process that outlives the graceful wait, "server not found", scheduled restart when empty, scheduled restart with a lingering process, no restart while players are online, mod-update restart with warnings, no restart for a mod that never installed, and a stop that arrives while the start script is still downloading (it must end within 10 s, with `docker stop` returning 0 and no OOM or exit 137) |
-| registry rehearsal | the tested image can be pushed and pulled by tag, and carries the committing SHA in `org.opencontainers.image.revision` |
+| `lint` | every script parses (`bash -n`), ShellCheck is clean at warning level, the Compose file renders, there is exactly one, and the README copy matches it |
+| `smoke.sh` | base system (Ubuntu 26.04, amd64, no foreign architectures, `steam` at 1000:1000), WineHQ stable 11.0.0.0 WoW64 runs 64- and 32-bit code, the banner in the image is byte-identical to `scripts/branding` and is printed first, `Game.ini` keeps sections the container does not own, the `[RconPlugin]` keys and `AdminPassword` are written, the newer copy of a config file wins in both directions between `LinuxServer` and `WindowsServer`, an empty `MODS` removes a stale `modlist.txt`, the `steam` user cannot write to the scripts that root runs, or to any folder above them, the healthcheck fails with nothing listening and succeeds when a UDP reply arrives on the query port, mod IDs and Workshop replies are parsed as intended, `PUID`/`PGID` are applied and a missing server is reported with a non-zero exit |
+| `lifecycle.sh` | stop and restart logic with stand-in servers: graceful stop (Wine and native), a Wine process that outlives the graceful wait, "server not found", scheduled restart when empty, scheduled restart with a lingering process, no restart while players are online, mod-update restart with warnings, no restart for a mod that never installed, no scheduled restart when RCON does not answer or its reply is blank, `RESTART_INTERVAL_HOURS` and `RESTART_WARNING_MINUTES` that are not whole numbers fall back to their defaults with a warning, a config file that cannot be edited is reported and left as it was, a failed first download exits, an update that cannot reach Steam starts the installed files, a download that broke off part-way is not started (also not on a later start without Steam) until one finishes, `modlist.txt` follows `MODS` order and leaves out a mod whose download broke off, a mod update that breaks off leaves the installed copy unchanged and in use and is not restarted for again but is retried on the next start, a stop that arrives while the start script is still downloading (it must end within 10 s, with `docker stop` returning 0 and no OOM or exit 137), Xvfb runs again after a container restart that left its lock file behind (Wine image), and `docker stop` with a server running reaching it as SIGINT (Wine) or SIGTERM (native) |
+| registry rehearsal | the tested image can be pushed by tag to a registry, and carries the committing SHA in `org.opencontainers.image.revision` |
 | build cache | both variants import and export BuildKit layers through the GitHub Actions cache, scoped `native` / `wine`; a cache entry only satisfies a layer whose command, base digest and copied inputs are identical |
 
 The assertions in `smoke.sh` are `if … then … exit 1; fi` rather than `! cmd`.
 A negated command never trips `set -e`, so `! healthcheck.sh` would have passed
 even if the healthcheck wrongly reported healthy; that shape was corrected
 because it made the "nothing listening" check unfalsifiable.
+
+On 2026-12-14 nine deliberate breakages of these behaviours (wrong native stop
+signal, `RconPort` or `AdminPassword` not written, config sync removed, mod order
+reversed, a broken mod kept in `modlist.txt`, a failed first install launched, the
+entrypoint not stopping the server, a restart despite RCON failing) passed both
+scripts. After adding cases for them, each one fails `smoke.sh` or `lifecycle.sh`.
 
 Pull-request runs stop at the rehearsal. A push to `main` publishes: `:latest`
 and `:wine` (one digest, the tested Wine image) and `:native` (the tested native
@@ -41,6 +47,12 @@ That is the whole claim: the cache reuses layers built from identical inputs. It
 does not make a stale layer fresh — the freshness of any layer is whatever its
 source (`apt-get update` output, a pinned package version, a downloaded release)
 was at the time that layer was first built.
+
+The first layer installs Ubuntu's pending updates (`apt-get upgrade`). On
+2026-12-14 a build without it had 22 (native) and 18 (Wine) updates pending, most
+of them security updates; a native build with it had none. CI passes the ISO week
+as a build argument, so the cache keeps that layer for a week at most. Images are
+built only when something is merged, so a published image ages until the next merge.
 
 ## Real game, 2026-12-14
 
@@ -81,6 +93,40 @@ Findings:
 - No human client joined; the readiness claims above are A2S and RCON, not a
   player session.
 
+## Real game, 2026-12-14, second run (both variants)
+
+The image built from commit `18dbc9e` or `035b3ee` (which differ only in how the
+watchdog reads `listplayers`) ran the real server on server2, one server at a time,
+in a disposable folder. No human client joined.
+
+| Check | Result |
+|---|---|
+| First install, Wine | a 75 s network cut in the middle was ridden out by DepotDownloader; A2S reply 186 s after the network came back |
+| DepotDownloader killed during a first install | `[ERROR] Server download failed part-way…`, exit, restarted by Docker, download started again. The same folder without network gave the same error and was not started. Before this change, on an emulated amd64 host, a network cut in the same phase started a 186 MB exe holding 27 MB of data |
+| Installed server, no network | after 57 s `[WARN] Server update failed; starting the files already installed`, then `[START]` |
+| Restart of the same Wine container | Xvfb running, A2S reply after 61 s |
+| Mod update (Workshop `3722388367`, its `.updated` stamp set back by hand) | watchdog broadcast one warning over RCON, restarted, the mod folder was replaced by the updated copy, no further restart |
+| Scheduled restart | `RESTART_INTERVAL_HOURS=02` with the elapsed time preset to 2 h, nobody online: restarted |
+| `rcon listplayers` with nobody online | one header line starting with `Idx`, both variants |
+| Native server on the folder the Wine server had used | started, A2S reply after 112 s including its own download |
+| `no-new-privileges` and the capability list in the README | both variants started, answered A2S and RCON, and stopped |
+| `SERVER_NAME` with `ü` and `ë`, Wine | unchanged in the A2S reply |
+| Database, checked after five of the stops | `PRAGMA integrity_check` returned `ok` each time |
+
+For the two watchdog rows the image's own `watchdog.sh` was started by a wrapper that
+waits for the query port, presets `SECONDS` and shortens the 600 s poll to 5 s.
+
+What a stop looks like, traced once on Wine: the world database was last written 3 s
+after the SIGINT and the game logged `PreExit Game`, then the process stayed, with its
+command line intact, until the SIGTERM at 30 s. The native server also logged `PreExit
+Game` within 1 s and stayed until the SIGTERM. So the `[WARN] … forcing shutdown` line
+is normal on both. The game logs `CTRL-C TO FORCE QUIT` after the first SIGINT: a second
+one, sent 1.2 s later, ended the Wine process within 2 s, and the database was intact.
+
+`ServerPassword` in `ServerSettings.ini` does not replace `SERVER_PASSWORD`: with only
+the ini key set the A2S reply said "no password", with the command-line option it said
+"password".
+
 ## Checked by hand, once
 
 | Check | Result | Date |
@@ -100,7 +146,9 @@ Findings:
 | The upstream control rendered in the same viewer | same reason; the previous comparison covered the stream, not the rendered view |
 | A real Steam server update | needs a server on an older build to update from, which is not available once the current build is installed |
 | The native image appearing in the in-game server browser | direct connection works; the browser listing is a documented limitation of the native build |
-| A player joining the real server | the real-game run above verified readiness over A2S and RCON only; no client joined |
+| A player joining the real server | the real-game runs above verified readiness over A2S and RCON only; no client joined |
+| A real mod update that fails part-way | tested with a stand-in DepotDownloader only; the real mod update above succeeded |
+| `docker stop` while the watchdog is already stopping the server | it would send a second SIGINT, which the game takes as "force quit". One forced quit 1.2 s after the first SIGINT left the database intact; whether an earlier one can lose the last save is unknown |
 | Logo provenance beyond the commit that added it | `scripts/hamcult.png` was named and committed by the repository owner; the upstream repository contains no images at all, only a plain-text `branding` banner, so nothing in that file was copied from upstream |
 
 ## Known behaviour, not a defect
@@ -114,8 +162,9 @@ Findings:
 - The healthcheck sends one A2S_INFO request and succeeds when any reply arrives;
   it does not parse the reply. It answers "is something on the query port", not
   "is the A2S protocol correct".
-- `SERVER_PASSWORD` is on the game's command line and the game prints its own
-  command line in its startup log. The container warns at startup; the warning is
+- `SERVER_PASSWORD` is on the game's command line, and the game writes that line to
+  `ConanSandbox/Saved/Logs/ConanSandbox.log`. The native server also prints it in the
+  container log; the Wine server does not. The container warns at startup; the warning is
   mitigation, not protection, and logs shared in public should be redacted.
-- `org.opencontainers.image.created` is inherited from the `ubuntu:26.04` base,
-  so every tag reports the base image's build date.
+- `org.opencontainers.image.created` is set by CI when it builds the image. A
+  local `docker build` still inherits the `ubuntu:26.04` base's value.
