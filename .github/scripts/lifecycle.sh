@@ -1,24 +1,26 @@
 #!/usr/bin/env bash
 # Stop and restart logic, tested in seconds with stand-in "servers": no game, no network.
-# Runs the image's real functions.sh and watchdog.sh. Usage: lifecycle.sh IMAGE
+# Runs the image's real functions.sh, start.sh and watchdog.sh. Usage: lifecycle.sh IMAGE
 # Each case runs in its own container, all in parallel (the slowest case waits out the 30 s stop timeout).
 set -u
 IMAGE=${1:?usage: lifecycle.sh IMAGE}
 
 inner() {
-  local case_=$1 out rc t0 t1
+  local case_=$1 out rc t0 t1 S=/home/steam/server
   # shellcheck source=/dev/null
-  source /home/steam/server/functions.sh
+  source "$S/functions.sh"
   set -m  # background jobs would otherwise start with SIGINT ignored, which a trap cannot undo
   local SHADOW=/tmp/shadow; mkdir -p "$SHADOW" /home/steam/server-files/ConanSandbox/Mods
   local MODS_DIR=/home/steam/server-files/ConanSandbox/Mods
   # A stand-in whose command line matches what server_pid looks for.
   #   exits:  stops on SIGINT or SIGTERM
+  #   term:   stops on SIGTERM only, as the native server is asked to
   #   lingers: on SIGINT it "saves" then keeps running under another command line (as Wine's
   #            process does after saving), so pgrep can no longer find it; only SIGTERM ends it
   start_stub() {
     case $1 in
       exits) ( exec -a ConanSandboxServer-Win64-Shipping.exe bash -c 'trap "exit 0" INT TERM; while :; do /bin/sleep 0.2; done' ) & ;;
+      term) ( exec -a ConanSandboxServer-Linux-Shipping bash -c 'trap "" INT; trap "exit 0" TERM; while :; do /bin/sleep 0.2; done' ) & ;;
       lingers) ( exec -a ConanSandboxServer-Win64-Shipping.exe bash -c 'trap "exec /bin/sleep 600" INT; trap "exit 0" TERM; while :; do /bin/sleep 0.2; done' ) & ;;
     esac
     STUB=$!; /bin/sleep 0.5
@@ -31,7 +33,7 @@ inner() {
       /bin/sleep 0.2
     done
   }
-  # Fakes first in PATH for the watchdog: rcon (players from /tmp/players), curl (Workshop reply), fast sleep.
+  # Fakes first in PATH for the watchdog: rcon (players from /tmp/players, fails without it), curl (Workshop reply), fast sleep.
   cat > "$SHADOW/rcon" <<'EOF'
 #!/bin/bash
 case "${@: -1}" in
@@ -41,17 +43,35 @@ esac
 EOF
   cat > "$SHADOW/curl" <<'EOF'
 #!/bin/bash
-echo '{"response":{"result":1,"resultcount":1,"publishedfiledetails":[{"publishedfileid":"111","result":1,"time_updated":2}]}}'
+echo '{"response":{"result":1,"resultcount":3,"publishedfiledetails":[{"publishedfileid":"111","result":1,"time_updated":2},{"publishedfileid":"222","result":1,"time_updated":2},{"publishedfileid":"333","result":1,"time_updated":2}]}}'
 EOF
   printf '#!/bin/bash\nexec /bin/sleep 0.1\n' > "$SHADOW/sleep"; chmod +x "$SHADOW"/*
   echo "Idx | Char name | Player name | User ID | Platform ID | Platform Name" > /tmp/players
-  watchdog() { PATH="$SHADOW:$PATH" RCON_PASSWORD=x RCON_PORT=1 timeout "$1" bash -c 'SECONDS=3700; . /home/steam/server/watchdog.sh' 2>&1; }
+  watchdog() { PATH="$SHADOW:$PATH" RCON_PASSWORD=x RCON_PORT=1 timeout "$1" bash -c 'SECONDS=3700; . "$0"/watchdog.sh' "$S" 2>&1; }
+
+  # start.sh with the native layout and a stand-in DepotDownloader, which does what the word in
+  # /tmp/dd-server or /tmp/dd-MODID says: ok (the default) installs, offline fails before touching a file,
+  # cut fails part-way and leaves a damaged file at its final path (as 3.4.0 does, which writes in place).
+  cat > /depotdownloader/DepotDownloader <<'EOF'
+#!/bin/bash
+mod=server
+while [ $# -gt 0 ]; do case $1 in -dir) dir=$2 ;; -pubfile) mod=$2 ;; esac; shift; done
+mode=$(cat "/tmp/dd-$mod" 2>/dev/null)
+[ "$mode" != offline ] || { echo "Error: no connection"; exit 1; }
+mkdir -p "$dir"; /bin/sleep 0.05
+file="$dir/mod$mod.pak"; [ "$mod" != server ] || file="$dir/ConanSandboxServer.sh"
+[ "$mode" != cut ] || { echo DAMAGED > "$file"; echo "Error: connection lost"; exit 1; }
+if [ "$mod" = server ]; then printf '#!/bin/bash\necho GAME-UP\n' > "$file"; else echo "pak $mod" > "$file"; fi
+EOF
+  mkdir /tmp/fakenet; cp "$SHADOW/curl" /tmp/fakenet/
+  # Output goes to a file: the watchdog start.sh leaves behind would keep a $(...) pipe open.
+  start() { env WINE=false PATH="/tmp/fakenet:$PATH" "$@" bash "$S/start.sh" > /tmp/start.log 2>&1; rc=$?; out=$(cat /tmp/start.log); }
 
   # shellcheck disable=SC2034  # WINE is read by the sourced shutdown_server
   case $case_ in
     wine-graceful|native-graceful)
-      [ "$case_" = wine-graceful ] && WINE=true || WINE=false
-      start_stub exits; out=$(shutdown_server); rc=$?
+      if [ "$case_" = wine-graceful ]; then WINE=true; start_stub exits; else WINE=false; start_stub term; fi
+      out=$(shutdown_server); rc=$?
       [ $rc = 0 ] && ! alive && grep -q 'OK' <<<"$out" ;;
     wine-lingers)
       WINE=true; start_stub lingers; t0=$SECONDS; out=$(shutdown_server); rc=$?; t1=$SECONDS
@@ -76,6 +96,20 @@ EOF
       start_stub exits; mkdir -p "$MODS_DIR/111"; rm -f "$MODS_DIR/111/.updated"
       out=$(MODS=111 MOD_UPDATE_RESTART=true RESTART_INTERVAL_HOURS=0 RESTART_WARNING_MINUTES=2 WINE=true watchdog 6); rc=$?
       [ $rc = 124 ] && alive ;;
+    no-restart-when-rcon-fails)
+      start_stub exits; rm /tmp/players
+      out=$(RESTART_INTERVAL_HOURS=1 MOD_UPDATE_RESTART=false WINE=true watchdog 6); rc=$?
+      [ $rc = 124 ] && alive ;;
+    first-install-fails)
+      echo offline > /tmp/dd-server; start
+      [ $rc != 0 ] && grep -q 'ERROR.*no server is installed' <<<"$out" && ! grep -q 'START' <<<"$out" ;;
+    update-fails-offline)
+      start; grep -q GAME-UP <<<"$out" || return 1
+      echo offline > /tmp/dd-server; start
+      [ $rc = 0 ] && grep -q 'WARN.*already installed' <<<"$out" && grep -q GAME-UP <<<"$out" ;;
+    mods-order-and-failure)
+      echo cut > /tmp/dd-333; start MODS=222,333,111
+      [ "$(cat "$MODS_DIR/modlist.txt")" = $'*222\\mod222.pak\n*111\\mod111.pak' ] && grep -q 'Mod 333 is left out' <<<"$out" ;;
     *) echo "unknown case $case_"; return 2 ;;
   esac
   local ok=$?
@@ -83,7 +117,7 @@ EOF
   return $ok
 }
 
-cases="wine-graceful native-graceful wine-lingers not-found scheduled-restart-when-empty scheduled-restart-lingering no-restart-with-players mod-update-restart no-restart-for-uninstalled-mod"
+cases="wine-graceful native-graceful wine-lingers not-found scheduled-restart-when-empty scheduled-restart-lingering no-restart-with-players mod-update-restart no-restart-for-uninstalled-mod no-restart-when-rcon-fails first-install-fails update-fails-offline mods-order-and-failure"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 for c in $cases; do
   { { declare -f inner; echo 'inner "$@"'; } | docker run --rm -i --entrypoint bash "$IMAGE" -s "$c" > "$tmp/$c.out" 2>&1; echo $? > "$tmp/$c.rc"; } &
@@ -143,6 +177,30 @@ else
   echo "FAIL stop-while-downloading (started=$started stop_rc=$stop_rc took=${took}s state='${state}')"
   fail=1
 fi
+
+# The entrypoint's SIGTERM path with a server running. The stand-in "saves" only on the signal the real
+# server saves on: SIGINT under Wine, SIGTERM natively. It is Python because init.sh's background job
+# starts with SIGINT ignored: a handler undoes that (Wine installs one), a bash trap cannot.
+echo "== Entrypoint stop with a server running"
+stub=$(mktemp -d)
+cat > "$stub/start.sh" <<'EOF'
+#!/bin/bash
+exec python3 -uc '
+import os, signal, time
+def on(sig, word): signal.signal(sig, lambda *_: (print(word), os._exit(0)))
+wine = os.environ["WINE"] == "true"
+on(signal.SIGINT, "STUB-SAVED" if wine else "STUB-LOST")
+on(signal.SIGTERM, "STUB-LOST" if wine else "STUB-SAVED")
+print("STUB-UP")
+while True: time.sleep(1)' ConanSandboxServer-Linux-Shipping
+EOF
+chmod 755 "$stub/start.sh"
+docker run -d --name "$name" -e PUID=1000 -e PGID=1000 -v "$stub/start.sh:/home/steam/server/start.sh:ro" "$IMAGE" > /dev/null
+for _ in $(seq 60); do if docker logs "$name" 2>&1 | grep -q STUB-UP; then break; fi; sleep 0.5; done
+docker stop -t 60 "$name" > /dev/null 2>&1
+log=$(docker logs "$name" 2>&1); docker rm -f "$name" > /dev/null 2>&1; rm -rf "$stub"
+if grep -q STUB-SAVED <<<"$log" && grep -q 'OK.*shutdown gracefully' <<<"$log"; then echo "PASS stop-while-running"
+else echo "FAIL stop-while-running"; tail -8 <<<"$log" | sed 's/^/    /'; fail=1; fi
 
 [ $fail = 0 ] && echo "lifecycle OK: $IMAGE"
 exit $fail

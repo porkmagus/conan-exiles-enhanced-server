@@ -11,16 +11,22 @@ ran, and the entry is only as good as the commit it was run against.
 
 | Check | What it proves |
 |---|---|
-| `lint` | every script parses (`bash -n`), the Compose file matches the README copy, the banner asset is the approved one, tags are the expected ones |
-| `smoke.sh` | base system (Ubuntu 26.04, amd64, no foreign architectures, `steam` at 1000:1000), WineHQ stable 11.0.0.0 WoW64 runs 64- and 32-bit code, the banner in the image is byte-identical to `scripts/branding` and is printed first, `Game.ini` keeps sections the container does not own, an empty `MODS` removes a stale `modlist.txt`, the healthcheck fails with nothing listening and succeeds when a UDP reply arrives on the query port, mod IDs and Workshop replies are parsed as intended, `PUID`/`PGID` are applied and a missing server is reported with a non-zero exit |
-| `lifecycle.sh` | stop and restart logic with stand-in servers: graceful stop (Wine and native), a Wine process that outlives the graceful wait, "server not found", scheduled restart when empty, scheduled restart with a lingering process, no restart while players are online, mod-update restart with warnings, no restart for a mod that never installed, and a stop that arrives while the start script is still downloading (it must end within 10 s, with `docker stop` returning 0 and no OOM or exit 137) |
-| registry rehearsal | the tested image can be pushed and pulled by tag, and carries the committing SHA in `org.opencontainers.image.revision` |
+| `lint` | every script parses (`bash -n`), ShellCheck is clean at warning level, the Compose file renders, there is exactly one, and the README copy matches it |
+| `smoke.sh` | base system (Ubuntu 26.04, amd64, no foreign architectures, `steam` at 1000:1000), WineHQ stable 11.0.0.0 WoW64 runs 64- and 32-bit code, the banner in the image is byte-identical to `scripts/branding` and is printed first, `Game.ini` keeps sections the container does not own, the `[RconPlugin]` keys and `AdminPassword` are written, the newer copy of a config file wins in both directions between `LinuxServer` and `WindowsServer`, an empty `MODS` removes a stale `modlist.txt`, the healthcheck fails with nothing listening and succeeds when a UDP reply arrives on the query port, mod IDs and Workshop replies are parsed as intended, `PUID`/`PGID` are applied and a missing server is reported with a non-zero exit |
+| `lifecycle.sh` | stop and restart logic with stand-in servers: graceful stop (Wine and native), a Wine process that outlives the graceful wait, "server not found", scheduled restart when empty, scheduled restart with a lingering process, no restart while players are online, mod-update restart with warnings, no restart for a mod that never installed, no scheduled restart when RCON does not answer, a failed first download exits, an update that cannot reach Steam starts the installed files, `modlist.txt` follows `MODS` order and leaves out a mod whose download broke off, a stop that arrives while the start script is still downloading (it must end within 10 s, with `docker stop` returning 0 and no OOM or exit 137), and `docker stop` with a server running reaching it as SIGINT (Wine) or SIGTERM (native) |
+| registry rehearsal | the tested image can be pushed by tag to a registry, and carries the committing SHA in `org.opencontainers.image.revision` |
 | build cache | both variants import and export BuildKit layers through the GitHub Actions cache, scoped `native` / `wine`; a cache entry only satisfies a layer whose command, base digest and copied inputs are identical |
 
 The assertions in `smoke.sh` are `if … then … exit 1; fi` rather than `! cmd`.
 A negated command never trips `set -e`, so `! healthcheck.sh` would have passed
 even if the healthcheck wrongly reported healthy; that shape was corrected
 because it made the "nothing listening" check unfalsifiable.
+
+On 2026-12-14 nine deliberate breakages of these behaviours (wrong native stop
+signal, `RconPort` or `AdminPassword` not written, config sync removed, mod order
+reversed, a broken mod kept in `modlist.txt`, a failed first install launched, the
+entrypoint not stopping the server, a restart despite RCON failing) passed both
+scripts. After adding cases for them, each one fails `smoke.sh` or `lifecycle.sh`.
 
 Pull-request runs stop at the rehearsal. A push to `main` publishes: `:latest`
 and `:wine` (one digest, the tested Wine image) and `:native` (the tested native

@@ -87,13 +87,17 @@ parent=$(mktemp -d)
 dir=$parent/server-files
 cfg=LinuxServer
 if [ "$VARIANT" = "wine" ]; then cfg=WindowsServer; fi
-mkdir -p "$dir/ConanSandbox/Saved/Config/$cfg" "$dir/ConanSandbox/Mods"
+mkdir -p "$dir/ConanSandbox/Saved/Config/"{Linux,Windows}Server "$dir/ConanSandbox/Mods"
 # Config the operator owns has to survive a start, and an empty MODS means no mods.
 printf '[OtherSection]\nHarvestAmountMultiplier=3\n[RconPlugin]\nRconPassword=old\n' \
     > "$dir/ConanSandbox/Saved/Config/$cfg/Game.ini"
+# The newer copy of a config file wins, whichever folder it is in.
+conf="$dir/ConanSandbox/Saved/Config"
+echo old > "$conf/LinuxServer/Engine.ini"; echo new > "$conf/WindowsServer/Engine.ini"; touch -d '1 hour ago' "$conf/LinuxServer/Engine.ini"
+echo new > "$conf/LinuxServer/Input.ini"; echo old > "$conf/WindowsServer/Input.ini"; touch -d '1 hour ago' "$conf/WindowsServer/Input.ini"
 printf 'stale\n' > "$dir/ConanSandbox/Mods/modlist.txt"
 set +e
-out=$(docker run --rm -e PUID=1234 -e PGID=2345 -e UPDATE_ON_START=false -e RCON_PASSWORD=pw \
+out=$(docker run --rm -e PUID=1234 -e PGID=2345 -e UPDATE_ON_START=false -e RCON_PASSWORD=pw -e RCON_PORT=25599 -e ADMIN_PASSWORD=adm \
     -v "$dir:/home/steam/server-files" "$IMAGE" 2>&1)
 rc=$?
 set -e
@@ -105,6 +109,10 @@ grep -q "Set UPDATE_ON_START=true for the first start" <<< "$out"
 game="$dir/ConanSandbox/Saved/Config/$cfg/Game.ini"
 grep -qx "HarvestAmountMultiplier=3" "$game"
 grep -qE "^RconPassword *= *pw$" "$game"
+grep -qE "^RconEnabled *= *1$" "$game"
+grep -qE "^RconPort *= *25599$" "$game"
+grep -qE "^AdminPassword *= *adm$" "$dir/ConanSandbox/Saved/Config/$cfg/ServerSettings.ini"
+test "$(cat "$conf"/{Linux,Windows}Server/{Engine,Input}.ini | sort -u)" = new
 test ! -e "$dir/ConanSandbox/Mods/modlist.txt"
 test "$(docker run --rm -v "$dir:/d" --entrypoint stat "$IMAGE" -c %u:%g /d/steam_appid.txt)" = 1234:2345
 docker run --rm -v "$parent:/p" --entrypoint rm "$IMAGE" -rf /p/server-files
