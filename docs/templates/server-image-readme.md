@@ -46,7 +46,7 @@ image actually does. Rules that apply to every HamCult server image:
 mkdir {{FOLDER}} && cd {{FOLDER}}
 curl -fsSLO https://raw.githubusercontent.com/porkmagus/{{REPO}}/main/docker-compose.yml
 curl -fsSLO https://raw.githubusercontent.com/porkmagus/{{REPO}}/main/.env.example
-cp -n .env.example .env
+[ -e .env ] || cp .env.example .env
 ```
 
 **2. Edit `.env`.** Set at least these, and keep the other lines:

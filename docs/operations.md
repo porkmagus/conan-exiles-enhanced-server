@@ -13,13 +13,15 @@
 | `ConanSandbox/Mods` | Mods |
 | everything else | Game files, downloaded from Steam |
 
-Back it up while the server is stopped:
+Back up `ConanSandbox/Saved` while the server is stopped. It holds the world and the settings:
 
 ```sh
 docker compose stop
-tar -czf ../conan-backup.tar.gz server-files
+tar -czf ../conan-backup.tar.gz server-files/ConanSandbox/Saved
 docker compose start
 ```
+
+Keep a copy of `.env` too: it holds your passwords and mod list. The game files and mods are downloaded again when they are missing. To keep the exact versions you run now, archive all of `server-files` instead; that takes several GB and a few minutes.
 
 The Wine prefix lives inside the container, not in `server-files`, and is recreated when the container is recreated.
 

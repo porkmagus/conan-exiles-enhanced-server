@@ -27,7 +27,7 @@
 mkdir conan-server && cd conan-server
 curl -fsSLO https://raw.githubusercontent.com/porkmagus/conan-exiles-enhanced-server/main/docker-compose.yml
 curl -fsSLO https://raw.githubusercontent.com/porkmagus/conan-exiles-enhanced-server/main/.env.example
-cp -n .env.example .env
+[ -e .env ] || cp .env.example .env
 ```
 
 **2. Edit `.env`.** Set at least these, and keep the other lines:
