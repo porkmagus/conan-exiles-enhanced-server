@@ -24,7 +24,7 @@ Every HamCult game-server image prints the same startup identity once per contai
 ## Log lines
 
 `[TAG]` padded to 8 columns, a space, then the message printed literally (`printf '%s'`, never as a
-format string). Tags: `INIT`, `UPDATE`, `MODS`, `START`, `STOP`, `RESTART` (cyan), `OK` (green, shown as
+format string). Tags: `INIT`, `UPDATE`, `MODS`, `START`, `READY`, `STOP`, `RESTART` (cyan), `OK` (green, shown as
 `[ OK ]`), `WARN` (yellow), `ERROR` (red), `INFO` (plain). Never print secrets.
 
 ## Reference implementation

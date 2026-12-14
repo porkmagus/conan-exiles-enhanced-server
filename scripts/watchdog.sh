@@ -6,8 +6,8 @@ rcon_command() {
   rcon --address "127.0.0.1:${RCON_PORT}" --password "${RCON_PASSWORD}" "$1"
 }
 
-# True if Steam has a newer version of an installed mod. A mod that is not installed, and an
-# update that the last start failed to download, are skipped: restarting would not fix them.
+# True if Steam has a newer version of an installed mod. A mod that is not installed, an update that the
+# last start failed to download, and a mod installed while Steam gave no update time ("unknown") are skipped.
 mods_have_updates() {
   local -a ids
   local id latest installed
@@ -15,7 +15,7 @@ mods_have_updates() {
   [ "${#ids[@]}" -gt 0 ] || return 1
   while read -r id latest; do
     installed=$(cat "$MODS_DIR/$id/.updated" 2>/dev/null)
-    if [ -n "$installed" ] && [ "$latest" != "$installed" ] \
+    if [[ "$installed" =~ ^[0-9]+$ ]] && [ "$latest" != "$installed" ] \
       && [ "$latest" != "$(cat "$MODS_DIR/$id/.failed" 2>/dev/null)" ]; then
       return 0
     fi
@@ -31,7 +31,7 @@ server_is_empty() {
 }
 
 restart_server() {
-  Log RESTART "Restarting server: $1"
+  GAME_IS_LOGGING=1 Log RESTART "Restarting server: $1"
   shutdown_server
   exit 0
 }

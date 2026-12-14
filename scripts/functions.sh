@@ -13,9 +13,12 @@ fi
 
 # Log TAG MESSAGE: prints "[TAG]   MESSAGE". The message is printed literally.
 # OK, WARN and ERROR are green, yellow and red; INFO is uncoloured; any other
-# tag (INIT, UPDATE, MODS, START, STOP, RESTART) is cyan.
+# tag (INIT, UPDATE, MODS, START, READY, STOP, RESTART) is cyan.
+# The native game writes its log in blocks that end in the middle of a line, so scripts that log while
+# it runs set GAME_IS_LOGGING to start on a new line.
 Log() {
   local label="[$1]" color=36
+  if [ -n "${GAME_IS_LOGGING:-}" ] && [ "${WINE}" != "true" ]; then echo; fi
   case "$1" in
     OK)    label="[ OK ]"; color=32 ;;
     WARN)  color=33 ;;
@@ -61,6 +64,27 @@ server_pid() {
   pgrep -o -f "ConanSandboxServer-(Linux|Win64)-Shipping"
 }
 
+# Runs DepotDownloader with the arguments after the log tag $1 and the name $2, and returns its status.
+# It prints two lines per file, over 800 for an unchanged server, so its output goes to a file: the log
+# gets one line every 30 s, and the last error if it fails.
+DOWNLOAD_LOG=/tmp/depotdownloader.log
+depot_download() {
+  local tag=$1 name=$2 begin=$SECONDS beat status percent
+  shift 2
+  while sleep 30; do
+    # DepotDownloader counts from 0 to 100% again for each depot.
+    percent=$(grep -aoE '^ *[0-9.]+%' "$DOWNLOAD_LOG" | tail -n 1)
+    Log "$tag" "$name: still working after $((SECONDS - begin)) s${percent:+ (${percent// /} of the current depot)}"
+  done &
+  beat=$!
+  /depotdownloader/DepotDownloader "$@" > "$DOWNLOAD_LOG" 2>&1
+  status=$?
+  kill "$beat"
+  wait "$beat" 2>/dev/null
+  [ "$status" = 0 ] || Log ERROR "$name download failed (status $status): $(grep -aiE 'error|unable|fail|abort|exception' "$DOWNLOAD_LOG" | tail -n 1 | tr -d '\000-\037')"
+  return "$status"
+}
+
 # Downloads or updates the server files. Returns DepotDownloader's status.
 install() {
   local os="linux"
@@ -68,7 +92,7 @@ install() {
     os="windows"
   fi
   Log UPDATE "Checking for server updates (Steam app 443030, $os)"
-  /depotdownloader/DepotDownloader \
+  depot_download UPDATE "Server" \
     -app 443030 \
     -os "$os" \
     -cellid 0 \
@@ -95,34 +119,42 @@ mod_ids() {
 }
 
 # One Workshop request for all IDs given. Prints "ID TIME_UPDATED" per mod, in
-# request order; an ID Steam does not know is left out. Fails if Steam is unreachable.
+# request order; an ID Steam does not know is left out. Fails if Steam gives no usable reply.
 get_mod_times() {
   local i=0 body="itemcount=$#" id
   for id in "$@"; do
     body+="&publishedfileids[$i]=$id"
     i=$((i + 1))
   done
-  curl -fsS --max-time 30 -d "$body" \
+  curl -fsS --max-time 30 --retry 2 -d "$body" \
     https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/ \
-    | grep -oE '"publishedfileid":"[0-9]+","result"|"time_updated":[0-9]+' \
-    | awk -F'[^0-9]+' '/publishedfileid/ { id = $2; next } id { print id, $2; id = "" }'
+    | python3 -c '
+import json, sys
+for mod in json.load(sys.stdin)["response"]["publishedfiledetails"]:
+    if mod.get("time_updated"):
+        print(int(mod["publishedfileid"]), int(mod["time_updated"]))' 2>/dev/null
 }
 
-# True once the stopping game with PID $1 has finished saving: it has logged its last line since the stop
-# began, and nothing has written to the world database for 2 s. "PreExit Game" alone is too early: the
-# save goes on after it.
+# True once the stopping game with PID $1 has logged its last line since the stop began, which it does
+# after saving. "PreExit Game" alone is too early: the save goes on after it.
+server_logged_its_end() {
+  local log=/home/steam/server-files/ConanSandbox/Saved/Logs/ConanSandbox.log
+  [ "$log" -nt "/tmp/stopping-$1" ] \
+    && tail -c 200000 "$log" 2>/dev/null | sed '0,/PreExit Game/d' | grep -qa ClientLoadingScreenStopped
+}
+
+# True once the stopping game with PID $1 has finished saving: it has logged its last line, and nothing
+# has written to the world database for 2 s.
 server_has_saved() {
-  local saved=/home/steam/server-files/ConanSandbox/Saved
-  [ "$saved/Logs/ConanSandbox.log" -nt "/tmp/stopping-$1" ] \
-    && tail -c 200000 "$saved/Logs/ConanSandbox.log" 2>/dev/null | sed '0,/PreExit Game/d' | grep -qa ClientLoadingScreenStopped \
-    && [ -z "$(find "$saved" -maxdepth 1 -name '*.db*' -newermt '2 seconds ago' -print -quit)" ]
+  server_logged_its_end "$1" \
+    && [ -z "$(find /home/steam/server-files/ConanSandbox/Saved -maxdepth 1 -name '*.db*' -newermt '2 seconds ago' -print -quit)" ]
 }
 
 # Attempt to shutdown the server gracefully
 # Returns 0 if it is shutdown
 # Returns 1 if it is not able to be shutdown
 shutdown_server() {
-  local return_val=0 pid
+  local return_val=0 pid GAME_IS_LOGGING=1
   Log STOP "Attempting graceful server shutdown"
 
   pid=$(server_pid)
@@ -151,15 +183,17 @@ shutdown_server() {
     if server_has_saved "$pid"; then
       # The game hangs after saving instead of exiting.
       kill -SIGTERM "$pid" 2>/dev/null
-      Log OK "Server shutdown gracefully"
+      Log OK "Server shutdown gracefully; the world was saved ($count s)"
     elif kill -0 "$pid" 2>/dev/null; then
-      Log WARN "Server did not shutdown gracefully, forcing shutdown"
+      Log WARN "The save was not confirmed within $count s, forcing shutdown"
       # Use the PID we already hold: once the Windows process has saved, its command
       # line is empty and pgrep can no longer find it.
       kill -SIGTERM "$pid"
       return_val=1
+    elif server_logged_its_end "$pid"; then
+      Log OK "Server shutdown gracefully; the world was saved ($count s)"
     else
-      Log OK "Server shutdown gracefully"
+      Log WARN "The server exited after $count s, but its log does not confirm that the world was saved"
     fi
   else
     Log WARN "Server process not found"

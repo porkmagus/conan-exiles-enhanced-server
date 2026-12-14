@@ -12,9 +12,9 @@ Start with `docker compose logs` and look for `[WARN]` and `[ERROR]` lines.
 
 `[ERROR]` lines from the update step name the failure.
 
-- **A first install that fails** exits, and Docker retries it.
+- **A first install that fails** is tried again after a wait: 1 minute, doubling up to 16 minutes. Restart the container to try at once.
 - **An update that cannot reach Steam**, with a server already installed: the existing files are started and a warning is shown.
-- **A download that breaks off after changing files:** the server is not started, because its files may be incomplete. The container exits and Docker retries until the download finishes.
+- **A download that breaks off after changing files:** the server is not started, because its files may be incomplete. It is tried again in the same way until the download finishes. With `UPDATE_ON_START=false` that cannot happen, so set it to `true` until a start has finished the download.
 
 ## Server not in the browser or can't be joined
 
@@ -28,7 +28,7 @@ Set `RCON_PASSWORD`, and connect from the host itself (`127.0.0.1`) unless you c
 
 ## A mod did not load
 
-Look for `[MODS]` and `[ERROR]` lines. A mod that failed to download is reported by ID; the server still starts. If an older copy is installed, that copy is used. Otherwise the mod is left out.
+Look for `[MODS]` and `[ERROR]` lines. A mod that failed to download is reported by ID. If an older copy is installed, that copy is used. Otherwise a new server starts without the mod, and a server that already has a world does not start; see [Mod updates](operations.md#mod-updates).
 
 ## A password with `$` or `#` is wrong
 

@@ -28,7 +28,7 @@ If you change a port, change the matching `ports:` line in the Compose file too;
 
 ## Mods
 
-List Workshop IDs in `MODS`, separated by commas. The server loads them in that order, so follow the order the mod authors ask for. Entries that are not a number, and repeated IDs, are ignored with a warning in the log.
+List Workshop IDs in `MODS`, separated by commas. The server loads them in that order, so follow the order the mod authors ask for. Entries that are not a number, and repeated IDs, are ignored with a warning in the log. Once a world exists, an entry that is not a number stops the start instead, so that a typing mistake cannot load the world without its mods.
 
 `ConanSandbox/Mods/modlist.txt` is rebuilt from `MODS` on every start, so do not edit it by hand. If `MODS` is empty, no mods are loaded and a `modlist.txt` left by an earlier run is removed.
 

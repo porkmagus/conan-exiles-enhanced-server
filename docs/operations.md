@@ -48,7 +48,9 @@ If an update fails, what happens depends on how far it got; see [Download failed
 
 Every start compares each mod's Workshop update time with the installed copy and downloads only changed mods.
 
-An update is downloaded into a copy of the mod that replaces it when complete, so it needs free disk space for that mod twice. If it fails, the installed copy is used.
+An update is downloaded into a copy of the mod that replaces it when complete, so it needs free disk space for that mod twice. If it fails, or the start is killed half-way, the installed copy is used.
+
+Once a world exists, the server does not start while a mod in `MODS` is missing, because the world could lose what that mod added to it. The log names the mod, and the start is tried again after a wait. To play without it, remove its ID from `MODS`.
 
 ## Automatic restarts
 
@@ -61,17 +63,17 @@ Set `RCON_PASSWORD` for both. Without it, mod-update restarts happen without a w
 
 ## Stopping and restarting
 
-The server is stopped so that it saves the world. It is ended as soon as it has saved, or after 150 s; `stop_grace_period: 180s` in the Compose file leaves room for that.
+The server is stopped so that it saves the world. It is ended as soon as it has saved, or after 150 s; `stop_grace_period: 180s` in the Compose file leaves room for that. The `[STOP]` lines are followed by `[ OK ]` only if the game's log confirms the save, and otherwise by a `[WARN]`.
 
 On an automatic restart the container then exits and `restart: unless-stopped` starts it again.
 
 ## Health
 
-`docker compose ps` shows the container `healthy` once something answers on `QUERY_PORT`: the healthcheck sends one Steam A2S_INFO query and waits for a reply. It does not parse the reply, so it says the port is being served, not that a client could join yet.
+`docker compose ps` shows the container `healthy` once the server answers a Steam A2S_INFO query on `QUERY_PORT`, and the log then shows one `[READY]` line. That says the server is up, not that a player can join through your router or that the server browser lists it. A first download or a long mod list can take longer than the 5 minutes Docker allows; the container is then `unhealthy` until the server answers.
 
 ## Logs
 
-`docker compose logs -f` shows plain text with fixed labels: `[INIT]`, `[UPDATE]`, `[MODS]`, `[START]`, `[STOP]`, `[RESTART]`, `[ OK ]`, `[INFO]`, `[WARN]`, `[ERROR]`. The game's own log follows the `[START]` line. Colour is used only on an interactive terminal, and `NO_COLOR` turns it off.
+`docker compose logs -f` shows plain text with fixed labels: `[INIT]`, `[UPDATE]`, `[MODS]`, `[START]`, `[READY]`, `[STOP]`, `[RESTART]`, `[ OK ]`, `[INFO]`, `[WARN]`, `[ERROR]`. The game's own log follows the `[START]` line. A long download shows a line every 30 seconds. Colour is used only on an interactive terminal, and `NO_COLOR` turns it off.
 
 Logs can contain your join password. Read [Sharing logs](troubleshooting.md#sharing-logs) before you post one.
 
