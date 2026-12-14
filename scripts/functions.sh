@@ -78,7 +78,13 @@ shutdown_server() {
   pid=$(pgrep -f "ConanSandboxServer-(Linux|Win64)-Shipping")
 
   if [ -n "$pid" ]; then
-    kill -SIGTERM "$pid"
+    # Under Wine, SIGTERM ends the Windows server at once without saving;
+    # SIGINT reaches it as a console Ctrl-C, so it saves the world and exits.
+    if [ "${WINE}" = "true" ]; then
+      kill -SIGINT "$pid"
+    else
+      kill -SIGTERM "$pid"
+    fi
 
     local count=0
     while [ $count -lt 30 ] && kill -0 "$pid" 2>/dev/null; do

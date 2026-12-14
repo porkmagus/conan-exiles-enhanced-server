@@ -13,6 +13,15 @@ Game server hosting — Fast RAM, high-speed internet — Eat lag for breakfast
 
 A Docker container for running a Conan Exiles Enhanced dedicated server using DepotDownloader.
 
+This is the HamCult fork of [indifferentbroccoli/conan-exiles-enhanced-server-docker](https://github.com/indifferentbroccoli/conan-exiles-enhanced-server-docker), licensed under GPLv3. Images are built on Ubuntu 26.04 LTS (amd64).
+
+| Image | Server |
+|-------|--------|
+| `ghcr.io/porkmagus/conan-exiles-enhanced-server:latest` | Native Linux server |
+| `ghcr.io/porkmagus/conan-exiles-enhanced-server:wine` | Windows server under WineHQ stable (WoW64) |
+
+These tags are published automatically from `main` once publishing is enabled; until then, build locally with `docker build -t conan-exiles-enhanced .` (add `--build-arg WINE=true` for the Wine variant).
+
 Conan Exiles Enhanced is the Unreal Engine 5 upgrade of Conan Exiles, with stunning visuals and improved performance.
 
 ## Server Requirements
@@ -32,10 +41,10 @@ Copy the `.env.example` file to a new file called `.env`. Then use either `docke
 ```yaml
 services:
   conan-exiles-enhanced:
-    image: indifferentbroccoli/conan-exiles-enhanced-server-docker
+    image: ghcr.io/porkmagus/conan-exiles-enhanced-server:latest
     restart: unless-stopped
     container_name: conan-exiles-enhanced
-    stop_grace_period: 30s
+    stop_grace_period: 180s
     ports:
       - 7777:7777/udp
       - 7778:7778/udp
@@ -59,21 +68,25 @@ docker compose up -d
 docker run -d \
     --restart unless-stopped \
     --name conan-exiles-enhanced \
-    --stop-timeout 30 \
+    --stop-timeout 180 \
     -p 7777:7777/udp \
     -p 7778:7778/udp \
     -p 27015:27015/udp \
     -p 25575:25575/tcp \
     --env-file .env \
     -v ./server-files:/home/steam/server-files \
-    indifferentbroccoli/conan-exiles-enhanced-server-docker
+    ghcr.io/porkmagus/conan-exiles-enhanced-server:latest
 ```
+
+### Arcane
+
+Create a project named `conan-exiles-enhanced` and paste [examples/arcane/compose.yaml](examples/arcane/compose.yaml). It keeps `PUID`/`PGID` at `1000`; Arcane can edit the generated files (such as `ServerSettings.ini`) when it runs with the same UID/GID.
 
 ## Wine image
 
 The `wine` tag runs the Windows server under Wine instead of the native Linux server.
 
-Image: `indifferentbroccoli/conan-exiles-enhanced-server-docker:wine`
+Image: `ghcr.io/porkmagus/conan-exiles-enhanced-server:wine`
 
 ## Environment Variables
 
