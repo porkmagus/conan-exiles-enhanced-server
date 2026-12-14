@@ -66,7 +66,7 @@ To use the native server, change the image tag to `:native`.
 
 | Variable | Default | Info |
 |----------|---------|------|
-| `PUID` / `PGID` | `1000` | User and group ID that own the files in `server-files` and run the server. |
+| `PUID` / `PGID` | `1000` | User and group ID that own the files in `server-files` and run the server. Required: the default comes from `.env.example`, and the container exits if they are not set. |
 | `UPDATE_ON_START` | `true` | Download and validate the server files on every start. `false` skips it, so it has to be `true` for the first start. |
 | `PORT` | `7777` | UDP game port. The pinger port is always `PORT`+1. |
 | `QUERY_PORT` | `27015` | UDP Steam query port (server browser). |
@@ -79,8 +79,8 @@ To use the native server, change the image tag to `:native`.
 | `MODS` | empty | Comma-separated Steam Workshop IDs, in load order (for example `3722388367,3720904511`). |
 | `MAP` | `/Game/Maps/ConanSandbox/ConanSandbox` | Map to load. For a modded map, add its mod to `MODS` and set its map path. |
 | `MOD_UPDATE_RESTART` | `false` | `true` restarts the server when a mod in `MODS` gets a Workshop update (checked every 10 minutes). |
-| `RESTART_WARNING_MINUTES` | `5` | Minutes of in-game warning before a mod-update restart. |
-| `RESTART_INTERVAL_HOURS` | `0` | Restart once the server has run this many hours and no players are online. `0` disables it. |
+| `RESTART_WARNING_MINUTES` | `5` | Whole minutes of in-game warning before a mod-update restart. |
+| `RESTART_INTERVAL_HOURS` | `0` | Restart once the server has run this many whole hours and no players are online. `0` disables it. |
 
 If you change `PORT`, `QUERY_PORT` or `RCON_PORT`, change the matching `ports:` lines in the Compose file too.
 
@@ -119,7 +119,7 @@ The Wine prefix lives inside the container, not in `server-files`, and is recrea
 
 `docker compose ps` shows the container `healthy` once something answers on `QUERY_PORT`: the healthcheck sends one Steam A2S_INFO query and waits for a reply. It does not parse the reply, so it says the port is being served, not that a client could join yet.
 
-`docker compose logs -f` shows plain text with fixed labels: `[INIT]`, `[UPDATE]`, `[MODS]`, `[START]`, `[STOP]`, `[ OK ]`, `[WARN]`, `[ERROR]`. Colour is used only on an interactive terminal, and `NO_COLOR` turns it off. The game's own log follows the `[START]` line. Arcane's log viewer normalises what it displays — it trims leading spaces from every line and folds blank lines into `+N` groups — so the banner can look misaligned there. `docker compose logs`, `docker logs` and Arcane's log download show the stream itself.
+`docker compose logs -f` shows plain text with fixed labels: `[INIT]`, `[UPDATE]`, `[MODS]`, `[START]`, `[STOP]`, `[RESTART]`, `[ OK ]`, `[INFO]`, `[WARN]`, `[ERROR]`. Colour is used only on an interactive terminal, and `NO_COLOR` turns it off. The game's own log follows the `[START]` line. Arcane's log viewer normalises what it displays — it trims leading spaces from every line and folds blank lines into `+N` groups — so the banner can look misaligned there. `docker compose logs`, `docker logs` and Arcane's log download show the stream itself.
 
 ## Troubleshooting
 
