@@ -117,9 +117,9 @@ The Wine prefix lives inside the container, not in `server-files`, and is recrea
 
 ## Logs
 
-`docker compose ps` shows the container `healthy` once the server answers a Steam query on `QUERY_PORT`.
+`docker compose ps` shows the container `healthy` once something answers on `QUERY_PORT`: the healthcheck sends one Steam A2S_INFO query and waits for a reply. It does not parse the reply, so it says the port is being served, not that a client could join yet.
 
-`docker compose logs -f` shows plain text with fixed labels: `[INIT]`, `[UPDATE]`, `[MODS]`, `[START]`, `[STOP]`, `[ OK ]`, `[WARN]`, `[ERROR]`. Colour is used only on an interactive terminal, and `NO_COLOR` turns it off. The game's own log follows the `[START]` line. Arcane's log viewer strips leading spaces from every line and folds blank lines into `+N` groups, so the startup banner looks misaligned there; `docker compose logs` and Arcane's log download show it exactly.
+`docker compose logs -f` shows plain text with fixed labels: `[INIT]`, `[UPDATE]`, `[MODS]`, `[START]`, `[STOP]`, `[ OK ]`, `[WARN]`, `[ERROR]`. Colour is used only on an interactive terminal, and `NO_COLOR` turns it off. The game's own log follows the `[START]` line. Arcane's log viewer normalises what it displays — it trims leading spaces from every line and folds blank lines into `+N` groups — so the banner can look misaligned there. `docker compose logs`, `docker logs` and Arcane's log download show the stream itself.
 
 ## Troubleshooting
 

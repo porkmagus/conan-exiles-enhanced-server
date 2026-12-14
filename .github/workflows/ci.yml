@@ -70,6 +70,12 @@ jobs:
           labels: |
             org.opencontainers.image.description=${{ matrix.description }}
             org.opencontainers.image.revision=${{ github.sha }}
+          # Layer cache only. BuildKit keys every layer on its full input -- the base
+          # digest, the command string and the files copied into it -- so a changed
+          # apt list, pin, checksum or script misses the cache and runs normally.
+          # A hit reuses an identical layer built by an earlier run; it does not
+          # refresh it, so an unchanged layer is exactly as current as its source
+          # was when that layer was first built.
           cache-from: type=gha,scope=${{ matrix.variant }}
           cache-to: type=gha,mode=max,scope=${{ matrix.variant }}
           load: true
