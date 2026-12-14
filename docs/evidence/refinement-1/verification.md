@@ -42,6 +42,22 @@ The native run first showed no `[READY]` line of its own: the game had left a li
 finding 18 in [audit.md](audit.md). After the fix both images were built and tested again, and
 `[READY]`, `[STOP]` and `[ OK ]` each began a line on the real native server.
 
+## Second change: backups, crash waits, number checks, image tags
+
+Built and tested on server2 the same way: `smoke.sh` passes for both images, `lifecycle.sh` 39 of 39 for
+native and 40 of 40 for Wine. With the real game under Wine:
+
+| Scenario | Result |
+|---|---|
+| Unchanged start | no backup |
+| A mod added | backup made before the start, readable by its owner only |
+| Game ended with `kill -9` 20 s after `[READY]` | reported, waited 1 minute, started again, `integrity_check` is `ok` |
+| That backup restored with the commands in `docs/operations.md` | started, `integrity_check` is `ok` before and after |
+| Backup of a 2049 MB synthetic world, half of it random text | 20 s, 628 MB |
+
+The new image tags were checked by running the publish step with `docker` replaced by `echo`. The first
+real ones appear when this is merged.
+
 ## Not verified
 
 | Check | Needs |

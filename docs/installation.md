@@ -22,7 +22,7 @@ All images are Linux `amd64` containers, including the Wine one.
 
 `:latest` (Wine) is the tested default. The native server's listing in the in-game server browser has not been verified to work.
 
-Both are built on Ubuntu 26.04 LTS. Tags move when a change is merged to `main` and its CI passes, and every weekend, when the images are rebuilt with Ubuntu's updates.
+Both are built on Ubuntu 26.04 LTS. Tags move when a change is merged to `main` and its CI passes, and every weekend, when the images are rebuilt with Ubuntu's updates. Each build also keeps a tag of its own; see [Server updates](operations.md#server-updates).
 
 ### Switching between Wine and native
 
