@@ -3,6 +3,10 @@
 # shellcheck disable=SC2034  # read by start.sh and watchdog.sh, which source this file
 MODS_DIR="/home/steam/server-files/ConanSandbox/Mods"
 
+# shellcheck disable=SC2034  # read by init.sh and start.sh
+# start.sh makes LAUNCHED when it starts the game, and ends with RETRY_LATER if the next start should wait.
+LAUNCHED=/tmp/launched RETRY_LATER=75
+
 # Log output is plain text. Colour is added only on a terminal, and never when
 # NO_COLOR is set (https://no-color.org). Every line goes to stdout so the order
 # in `docker logs` is the order it happened.

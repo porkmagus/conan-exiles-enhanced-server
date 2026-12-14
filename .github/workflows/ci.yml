@@ -4,7 +4,8 @@ name: CI
 # image to a throwaway local registry to prove the publish steps. Pull requests
 # write nothing to GHCR. A push to main, and the weekly run that picks up Ubuntu's
 # updates, also publish the tested images:
-# :latest and :wine are the Wine image, :native is the native image.
+# :latest and :wine are the Wine image, :native is the native image. Each is also published under a tag
+# of its own, such as :wine-20261214-f62d97b, to go back to.
 on:
   pull_request:
   push:
@@ -151,10 +152,10 @@ jobs:
         run: |
           gunzip -c image-native.tar.gz | docker load
           gunzip -c image-wine.tar.gz | docker load
-          docker tag "$IMAGE:native-tested" "$IMAGE:native"
-          docker tag "$IMAGE:wine-tested" "$IMAGE:wine"
-          docker tag "$IMAGE:wine-tested" "$IMAGE:latest"
-          for tag in native wine latest; do
+          version=$(date -u +%Y%m%d)-${GITHUB_SHA::7}
+          for tag in "native-$version" "wine-$version" native wine latest; do
+            case $tag in native*) tested=native-tested ;; *) tested=wine-tested ;; esac
+            docker tag "$IMAGE:$tested" "$IMAGE:$tag"
             docker push --quiet "$IMAGE:$tag"
             digest=$(docker image inspect "$IMAGE:$tag" --format '{{index .RepoDigests 0}}')
             echo "published $IMAGE:$tag $digest from $GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"

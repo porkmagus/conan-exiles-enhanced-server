@@ -24,7 +24,7 @@ Settings live in `.env`. After a change, run `docker compose up -d` to recreate 
 | `RESTART_WARNING_MINUTES` | `5` | Whole minutes of in-game warning before a mod-update restart. |
 | `RESTART_INTERVAL_HOURS` | `0` | Restart once the server has run this many whole hours and no players are online. `0` disables it. |
 
-If you change a port, change the matching `ports:` line in the Compose file too; see [Ports](installation.md#ports).
+`PORT`, `QUERY_PORT`, `RCON_PORT` and `MAX_PLAYERS` must be whole numbers from 1 to 65535; with anything else the server does not start, and the log names the setting. If you change a port, change the matching `ports:` line in the Compose file too; see [Ports](installation.md#ports).
 
 ## Mods
 

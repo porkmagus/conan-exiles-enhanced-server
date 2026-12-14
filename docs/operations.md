@@ -34,6 +34,8 @@ docker compose start
 
 On a new host, put `docker-compose.yml`, `.env` and the unpacked backup in one folder and run `docker compose up -d`. The game downloads again around the restored world.
 
+The container also makes a backup itself, before the world first runs with updated game files or with other mods. It is `server-files/backups/world-<UTC time>.tar.gz`, with the world, the settings and the mod list, and is restored with the same commands. The last 3 are kept; rename one to keep it longer. It is skipped with a `[WARN]` when less than twice the size of the world is free, or when the database is damaged. It is on the same disk as the world, so make your own backups too, and it holds passwords, so do not share it.
+
 The Wine prefix lives inside the container, not in `server-files`, and is recreated when the container is recreated.
 
 ## Server updates
@@ -41,6 +43,8 @@ The Wine prefix lives inside the container, not in `server-files`, and is recrea
 With `UPDATE_ON_START=true` every start runs DepotDownloader against the Steam depot and downloads what changed. To update the server, restart it with `docker compose restart`.
 
 To update the image itself, run `docker compose pull`, then `docker compose up -d`.
+
+Each published image also has a tag of its own, such as `:wine-20261214-f62d97b` or `:native-20261214-f62d97b`. To go back to one, put it on the `image:` line and run `docker compose up -d`. That changes the image only, not the game files or the world. The tags are in the [package list](https://github.com/porkmagus/conan-exiles-enhanced-server/pkgs/container/conan-exiles-enhanced-server).
 
 If an update fails, what happens depends on how far it got; see [Download failed](troubleshooting.md#download-failed).
 
@@ -65,7 +69,7 @@ Set `RCON_PASSWORD` for both. Without it, mod-update restarts happen without a w
 
 The server is stopped so that it saves the world. It is ended as soon as it has saved, or after 150 s; `stop_grace_period: 180s` in the Compose file leaves room for that. The `[STOP]` lines are followed by `[ OK ]` only if the game's log confirms the save, and otherwise by a `[WARN]`.
 
-On an automatic restart the container then exits and `restart: unless-stopped` starts it again.
+On an automatic restart the container then exits and `restart: unless-stopped` starts it again. If the server ends by itself within 10 minutes, the container waits first: 1 minute, doubling up to 16 while it keeps happening.
 
 ## Health
 

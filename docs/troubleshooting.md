@@ -16,6 +16,10 @@ Start with `docker compose logs` and look for `[WARN]` and `[ERROR]` lines.
 - **An update that cannot reach Steam**, with a server already installed: the existing files are started and a warning is shown.
 - **A download that breaks off after changing files:** the server is not started, because its files may be incomplete. It is tried again in the same way until the download finishes. With `UPDATE_ON_START=false` that cannot happen, so set it to `true` until a start has finished the download.
 
+## The server ended by itself
+
+`[ERROR] The server ended by itself` means the game crashed or was shut down from inside. The game's log above that line usually says why. If it began after an update or a mod change, the world from before it is in `server-files/backups`; see [Data and backups](operations.md#data-and-backups).
+
 ## Server not in the browser or can't be joined
 
 Forward UDP `7777`, `7778` and `27015` and allow them in your firewall. Then try a direct connection to `host:7777`.

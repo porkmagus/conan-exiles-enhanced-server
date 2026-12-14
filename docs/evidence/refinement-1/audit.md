@@ -19,7 +19,7 @@ game, is in [verification.md](verification.md).
 | 7 | A mod whose PAK was deleted counted as up to date and was left out of the list | Confirmed defect | Reproduced | Downloaded again | `deleted-pak-is-downloaded-again` |
 | 8 | Mods installed while Steam gave no update times never counted as complete, so a later failure dropped them | Confirmed defect | Reproduced | Marked `unknown`, which counts as complete | `steam-out-of-reach` |
 | 9 | With Steam down, every mod was tried in turn. One failed try took 57 s in an [earlier real run](../verification.md#real-game-2026-12-14-second-run-both-variants), so 46 mods could take about 44 minutes (calculated) | Defect; the time is an estimate | Reproduced by counting tries | After one failure without update times, installed mods are used | `steam-out-of-reach` |
-| 10 | Failed starts looped: Docker's own delay resets once a container has run 10 s, which a validation does | Confirmed by reading | Docker's documented behaviour | Waits 1, 2, 4, 8, then 16 minutes | `broken-off-download-is-not-started` |
+| 10 | Failed starts looped: Docker's own delay resets once a container has run 10 s, which a validation does | Confirmed by reading | Docker's documented behaviour | Waits 1, 2, 4, 8, then 16 minutes | `waits-after-failures`, `stop-while-waiting` |
 | 11 | A server that exited without logging its save was reported as `[ OK ] … gracefully` | Confirmed defect, misleading | Reproduced | `[ OK ]` only when the game's log confirms the save | `exit-without-a-save-is-reported` |
 | 12 | The healthcheck accepted any byte, and could not answer a Steam challenge | Confirmed defect | Reproduced | The reply is checked and a challenge answered, with the Python that `crudini` already needs | `smoke.sh`, A2S block |
 | 13 | An unchanged start wrote two log lines per game file | Measured, see [benchmarks](benchmarks.md) | 832 lines | One line every 30 s, and the error if it fails; unchanged mods are counted | `download-log-is-short` |
@@ -46,14 +46,20 @@ game, is in [verification.md](verification.md).
 | A longer healthcheck start period | Download time has no upper limit, and Docker turns the container healthy at the first answer anyway |
 | Remove the previous mods' folders | Deletes the operator's files; disk use only |
 
+## Decided by the owner, 2026-12-14
+
+| Item | Outcome |
+|---|---|
+| `-validate` on every start | Kept. It costs about 15 s on a SATA SSD and repairs damaged files |
+| World backup before an update | Built: one archive in `server-files/backups` before the world first runs with changed game files or mods, the last 3 kept. Skipped with a warning when space is short or the database is damaged, and then no earlier backup is removed |
+| Repeated crashes | Built: a server that ends by itself within 10 minutes waits 1 to 16 minutes, as a failed start does. Stops and planned restarts do not count |
+| Port and player-limit values | Built: anything but a whole number from 1 to 65535 stops the start and is named |
+| Versioned image tags | Built: `:wine-<date>-<commit>` and `:native-<date>-<commit>` beside the moving tags |
+
 ## Open
 
 | Priority | Item | Done when |
 |---|---|---|
-| P1 | **Decision:** `-validate` reads all 4.83 GB on every start. DepotDownloader skips that without `-validate`, and validates by itself after an interrupted run. On a SATA SSD it took 21 s against 6 s. What is lost is the repair of files damaged on disk, which `docs/configuration.md` promises | The owner chooses |
-| P1 | **Decision:** automatic world backup before a game or mod update. Proposal: before such an update, while the server is stopped, copy each `Saved/*.db` with SQLite's backup API, plus `Config` and `modlist.txt`, to `server-files/backups`; check it with `PRAGMA quick_check`; publish it by rename; keep the last 3; skip it with a warning if less than twice its size is free. Legacy does the same with a schedule. The game already keeps copies of its own, `game_0_backup_N.db`: one more appeared at each start, 7 so far, and where it stops is not known. They are beside the world, so they do not help if that folder is lost. The proposal is not built, because it adds disk use and a retention rule | The owner agrees to the location, the number kept, and what happens when space is short; a restore into a clean install is tested |
 | P1 | Benchmarks in [benchmarks.md](benchmarks.md) marked unavailable | Run on a test host with the approved mod list and world |
-| P2 | Port and player-limit values are not checked | A wrong number stops the start and names the variable |
-| P2 | A game that crashes soon after launch still restarts at once | Repeated crashes wait longer, and planned restarts do not |
 | P2 | `unzip` and `gnupg` stay in the images | Removed, if the measured size makes it worth the change |
-| P2 | Versioned image tags, releases, `SECURITY.md`, vulnerability scan, SBOM | The owner chooses; each needs registry or repository settings |
+| P2 | Releases, `SECURITY.md`, vulnerability scan, SBOM | The owner asks for them |
