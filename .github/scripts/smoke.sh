@@ -62,7 +62,8 @@ set -e
 echo "$out" | tail -3
 test "$rc" -ne 0
 grep -q "UPDATE_ON_START is set to false" <<< "$out"
-grep -q "Could not find server executable" <<< "$out"
+grep -q "Nothing to start: UPDATE_ON_START=false" <<< "$out"
+grep -q "Set UPDATE_ON_START=true for the first start" <<< "$out"
 test "$(docker run --rm -v "$dir:/d" --entrypoint stat "$IMAGE" -c %u:%g /d/steam_appid.txt)" = 1234:2345
 docker run --rm -v "$parent:/p" --entrypoint rm "$IMAGE" -rf /p/server-files
 rmdir "$parent"

@@ -32,7 +32,7 @@ Both are built on Ubuntu 26.04 LTS. Tags move when a change is merged to `main` 
 2. Edit `.env` (at least `SERVER_NAME`, `RCON_PASSWORD` and `ADMIN_PASSWORD`).
 3. Run `docker compose up -d`, then `docker compose logs -f`.
 
-The first start downloads the game (about 4 GB) before the server begins listening.
+The first start downloads the game (about 4 GB) before the server begins listening. Leave `UPDATE_ON_START=true` for that start: with `false` and an empty `server-files` there is nothing to run, so the container reports `Nothing to start` and Docker restarts it until the files exist.
 
 ```yaml
 # HamCult Conan Exiles Enhanced server. Copy .env.example to .env, then: docker compose up -d
@@ -67,7 +67,7 @@ To use the native server, change the image tag to `:native`.
 | Variable | Default | Info |
 |----------|---------|------|
 | `PUID` / `PGID` | `1000` | User and group ID that own the files in `server-files` and run the server. |
-| `UPDATE_ON_START` | `true` | Download and validate the server files on every start. `false` skips it. |
+| `UPDATE_ON_START` | `true` | Download and validate the server files on every start. `false` skips it, so it has to be `true` for the first start. |
 | `PORT` | `7777` | UDP game port. The pinger port is always `PORT`+1. |
 | `QUERY_PORT` | `27015` | UDP Steam query port (server browser). |
 | `RCON_PORT` | `25575` | TCP RCON port. |
@@ -93,7 +93,7 @@ If you change `PORT`, `QUERY_PORT` or `RCON_PORT`, change the matching `ports:` 
 | 27015 | UDP | Steam query | all interfaces |
 | 25575 | TCP | RCON | `127.0.0.1` only |
 
-RCON is published on the host's loopback interface only. Remove `127.0.0.1:` from the Compose file to reach it from other machines, and only then with a strong `RCON_PASSWORD`.
+RCON is published on the host's loopback interface only. Remove `127.0.0.1:` from the Compose file to reach it from other machines, and only then with a strong `RCON_PASSWORD`. The upstream image published this port on all interfaces; the loopback default here is deliberate.
 
 ## Persistence
 
@@ -130,6 +130,7 @@ The Wine prefix lives inside the container, not in `server-files`, and is recrea
 - **Logs shared in public:** remove `SERVER_PASSWORD` first; the game echoes its command line in the startup log.
 - **A password with `$` or `#` is wrong:** see the `.env` rules above.
 - **Download failed:** `[ERROR]` lines from the update step name the failure. A first install that fails exits, and Docker retries it. If an update fails and a server is already installed, the existing files are started and a warning is shown.
+- **`Nothing to start` and the container restarts:** `UPDATE_ON_START=false` was set before anything was installed. Set it to `true`, or point the `server-files` volume at an existing install, then restart.
 
 ## License and credits
 
