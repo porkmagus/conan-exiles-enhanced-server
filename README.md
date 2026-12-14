@@ -129,7 +129,7 @@ The Wine prefix lives inside the container, not in `server-files`, and is recrea
 - **A mod did not load:** look for `[MODS]` and `[ERROR]` lines. A mod that failed to download is reported by ID; the server still starts.
 - **Logs shared in public:** remove `SERVER_PASSWORD` first; the game echoes its command line in the startup log.
 - **A password with `$` or `#` is wrong:** see the `.env` rules above.
-- **Download failed:** `[ERROR]` lines from the update step name the failure. A first install that fails exits, and Docker retries it. If an update fails and a server is already installed, the existing files are started and a warning is shown.
+- **Download failed:** `[ERROR]` lines from the update step name the failure. A first install that fails exits, and Docker retries it. If an update cannot reach Steam and a server is already installed, the existing files are started and a warning is shown. If a download breaks off after changing files, the server is not started, because its files may be incomplete: the container exits and Docker retries until the download finishes.
 - **`Nothing to start` and the container restarts:** `UPDATE_ON_START=false` was set before anything was installed. Set it to `true`, or point the `server-files` volume at an existing install, then restart.
 
 ## What has been verified

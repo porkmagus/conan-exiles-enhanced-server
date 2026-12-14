@@ -24,10 +24,26 @@ else
     EXEC="$SERVER_FILES/ConanSandboxServer.sh"
 fi
 
+# Marks an update that has not finished. DepotDownloader writes files in place, so any file newer
+# than the mark may be incomplete. Saves and settings are not its files.
+UPDATE_MARK="$SERVER_FILES/.update-unfinished"
+update_touched_files() {
+    [ -n "$(find "$SERVER_FILES" -type f -newer "$UPDATE_MARK" -not -path "$SERVER_FILES/.DepotDownloader/*" \
+        -not -path "$SERVER_FILES/ConanSandbox/Saved/*" -print -quit)" ]
+}
+
 if [ "${UPDATE_ON_START:-true}" = "true" ]; then
+    # A mark left by an earlier unfinished update stays, with its time.
+    [ -e "$UPDATE_MARK" ] || touch "$UPDATE_MARK"
     if install; then
+        rm -f "$UPDATE_MARK"
         Log OK "Server files are up to date"
+    elif update_touched_files; then
+        Log ERROR "Server download failed part-way, so the server files are incomplete; not starting them"
+        Log INFO "Docker restarts this container, and the download continues where it stopped."
+        exit 1
     elif [ -f "$EXEC" ]; then
+        rm -f "$UPDATE_MARK"
         Log WARN "Server update failed; starting the files already installed"
     else
         Log ERROR "Server download failed and no server is installed"

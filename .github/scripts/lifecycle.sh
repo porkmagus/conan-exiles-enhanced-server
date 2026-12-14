@@ -107,6 +107,15 @@ EOF
       start; grep -q GAME-UP <<<"$out" || return 1
       echo offline > /tmp/dd-server; start
       [ $rc = 0 ] && grep -q 'WARN.*already installed' <<<"$out" && grep -q GAME-UP <<<"$out" ;;
+    broken-off-download-is-not-started)
+      # A first install, then a retry that cannot reach Steam, then one that works.
+      echo cut > /tmp/dd-server; start; [ $rc != 0 ] && ! grep -q 'START' <<<"$out" || return 1
+      echo offline > /tmp/dd-server; start; [ $rc != 0 ] && ! grep -q 'START' <<<"$out" || return 1
+      echo ok > /tmp/dd-server; start; [ $rc = 0 ] && grep -q GAME-UP <<<"$out" || return 1
+      # The same for an update of a working install.
+      echo cut > /tmp/dd-server; start; [ $rc != 0 ] && grep -q 'ERROR.*part-way' <<<"$out" && ! grep -q 'START' <<<"$out" || return 1
+      echo ok > /tmp/dd-server; start; [ $rc = 0 ] || return 1
+      echo offline > /tmp/dd-server; start; [ $rc = 0 ] && grep -q GAME-UP <<<"$out" ;;
     mods-order-and-failure)
       echo cut > /tmp/dd-333; start MODS=222,333,111
       [ "$(cat "$MODS_DIR/modlist.txt")" = $'*222\\mod222.pak\n*111\\mod111.pak' ] && grep -q 'Mod 333 is left out' <<<"$out" ;;
@@ -117,7 +126,7 @@ EOF
   return $ok
 }
 
-cases="wine-graceful native-graceful wine-lingers not-found scheduled-restart-when-empty scheduled-restart-lingering no-restart-with-players mod-update-restart no-restart-for-uninstalled-mod no-restart-when-rcon-fails first-install-fails update-fails-offline mods-order-and-failure"
+cases="wine-graceful native-graceful wine-lingers not-found scheduled-restart-when-empty scheduled-restart-lingering no-restart-with-players mod-update-restart no-restart-for-uninstalled-mod no-restart-when-rcon-fails first-install-fails update-fails-offline broken-off-download-is-not-started mods-order-and-failure"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 for c in $cases; do
   { { declare -f inner; echo 'inner "$@"'; } | docker run --rm -i --entrypoint bash "$IMAGE" -s "$c" > "$tmp/$c.out" 2>&1; echo $? > "$tmp/$c.rc"; } &
