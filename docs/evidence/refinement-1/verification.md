@@ -63,6 +63,6 @@ real ones appear when this is merged.
 | Check | Needs |
 |---|---|
 | A mod replacement killed at the exact moment, with the real tools | tested with real `mv` and a stand-in download only |
-| A save that takes long; a large world; 46 mods | a sanitized world and the approved mod list |
+| A save that takes long; a large world; 46 mods | the owner's own session |
 | The log in Arcane's and Portainer's viewers | a screenshot from the owner |
-| A player joining, the server browser, a seven-day run | the owner, or more time on the test host |
+| The native image in the server browser | a look from the game. The owner has joined and played on their server and reports that it is listed; which image it ran was not recorded |

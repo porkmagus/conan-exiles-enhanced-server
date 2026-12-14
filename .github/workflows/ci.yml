@@ -2,8 +2,8 @@ name: CI
 
 # Every run lints, builds and smoke-tests both images, then pushes each tested
 # image to a throwaway local registry to prove the publish steps. Pull requests
-# write nothing to GHCR. A push to main, and the weekly run that picks up Ubuntu's
-# updates, also publish the tested images:
+# write nothing to GHCR. A push to main, a run started by hand, and the weekly run that
+# picks up Ubuntu's updates, also publish the tested images:
 # :latest and :wine are the Wine image, :native is the native image. Each is also published under a tag
 # of its own, such as :wine-20261214-f62d97b, to go back to.
 on:
@@ -13,6 +13,7 @@ on:
       - main
   schedule:
     - cron: "17 4 * * 0" # UTC: Saturday 22:17 in US Central (23:17 in summer)
+  workflow_dispatch:
 
 permissions:
   contents: read

@@ -56,10 +56,21 @@ game, is in [verification.md](verification.md).
 | Port and player-limit values | Built: anything but a whole number from 1 to 65535 stops the start and is named |
 | Versioned image tags | Built: `:wine-<date>-<commit>` and `:native-<date>-<commit>` beside the moving tags |
 
+## Closed in the third change
+
+| Item | Outcome |
+|---|---|
+| Remove `unzip` and `gnupg` | Rejected: about 4.5 MB of a 3.2 GB image |
+| `SECURITY.md` | Added, pointing to GitHub's private reporting |
+| Publishing by hand | Added: the CI workflow can be run from the Actions page, and still publishes only the newest `main` |
+| Vulnerability scan, SBOM | Rejected: upkeep without a user; the weekly build already takes Ubuntu's updates |
+| HamCult Profile Publisher and Sync 7.0.0 | Compatible: both read `modlist.txt` as written here. Publisher does not publish a list in which one mod has several PAK files, or `MODS` has a duplicate |
+| Seven-day run, real game update | Dropped by the owner |
+
 ## Open
 
 | Priority | Item | Done when |
 |---|---|---|
-| P1 | Benchmarks in [benchmarks.md](benchmarks.md) marked unavailable | Run on a test host with the approved mod list and world |
-| P2 | `unzip` and `gnupg` stay in the images | Removed, if the measured size makes it worth the change |
-| P2 | Releases, `SECURITY.md`, vulnerability scan, SBOM | The owner asks for them |
+| P1 | The 46-mod world | The owner runs it on their own server |
+| P2 | CPU, memory and tick rate under load | Measured with players on a large world |
+| P2 | GitHub Releases | The owner wants them; every image already has a tag of its own |
