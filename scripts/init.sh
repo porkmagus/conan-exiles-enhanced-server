@@ -17,7 +17,7 @@ chown -R steam:steam /home/steam/
 # shellcheck disable=SC2317
 term_handler() {
     if [ -n "$(server_pid)" ]; then
-        stop_server
+        shutdown_server
     else
         # Still downloading or preparing: stop the start script.
         kill -SIGTERM "$killpid"

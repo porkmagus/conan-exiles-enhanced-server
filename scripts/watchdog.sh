@@ -31,7 +31,7 @@ server_is_empty() {
 
 restart_server() {
   Log RESTART "Restarting server: $1"
-  stop_server
+  shutdown_server
   exit 0
 }
 

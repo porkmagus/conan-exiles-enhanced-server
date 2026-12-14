@@ -131,6 +131,9 @@ shutdown_server() {
 
     if kill -0 "$pid" 2>/dev/null; then
       Log WARN "Server did not shutdown gracefully, forcing shutdown"
+      # Use the PID we already hold: once the Windows process has saved, its command
+      # line is empty and pgrep can no longer find it.
+      kill -SIGTERM "$pid"
       return_val=1
     else
       Log OK "Server shutdown gracefully"
@@ -141,10 +144,4 @@ shutdown_server() {
   fi
 
   return "$return_val"
-}
-
-# Stops the game so that it saves; ends it with SIGTERM if it outlives the wait.
-stop_server() {
-  local pid
-  shutdown_server || { pid=$(server_pid) && kill -SIGTERM "$pid"; }
 }
