@@ -11,18 +11,23 @@ run() { docker run --rm --entrypoint bash "$IMAGE" -c "$1"; }
 
 echo "== Base system"
 run 'set -e; . /etc/os-release; test "$VERSION_ID" = "26.04"; test "$(dpkg --print-architecture)" = amd64
-     test -z "$(dpkg --print-foreign-architectures)"; ! command -v dotnet
-     test "$(id -u steam):$(id -g steam)" = 1000:1000; ! getent passwd ubuntu
+     test -z "$(dpkg --print-foreign-architectures)"
+     test "$(id -u steam):$(id -g steam)" = 1000:1000
      /depotdownloader/DepotDownloader | head -1 | grep -q "DepotDownloader v3.4.0"
      rcon --version | grep -q 0.10.3; pgrep --version; test -x /home/steam/server/healthcheck.sh
-     crudini --version'
+     crudini --version
+     # Absences are written as if/fi: a negated command never trips errexit, so
+     # "! command -v dotnet" would stay green even with dotnet installed.
+     if command -v dotnet; then echo "dotnet is in the image" >&2; exit 1; fi
+     if getent passwd ubuntu; then echo "the ubuntu user still exists" >&2; exit 1; fi'
 
 if [ "$VARIANT" = "wine" ]; then
     echo "== WineHQ stable, WoW64, 64- and 32-bit"
-    run "test \"\$(dpkg-query -W -f='\${Version}' winehq-stable)\" = '$WINE_VERSION'
+    run "set -e
+         test \"\$(dpkg-query -W -f='\${Version}' winehq-stable)\" = '$WINE_VERSION'
          test \"\$(readlink -f /usr/bin/wine)\" = /opt/wine-stable/bin/wine
-         ! dpkg -l wine wine64 wine32 libwine 2>/dev/null | grep -q '^ii'
-         command -v Xvfb; wine --version"
+         command -v Xvfb; wine --version
+         if dpkg -l wine wine64 wine32 libwine 2>/dev/null | grep -q '^ii'; then echo 'distro wine packages are installed' >&2; exit 1; fi"
     docker run --rm --entrypoint su "$IMAGE" steam -c '
         set -e; export WINEPREFIX=/home/steam/smoke-prefix WINEDEBUG=-all WINEDLLOVERRIDES="mscoree,mshtml="
         wineboot -i >/dev/null 2>&1
@@ -31,7 +36,9 @@ if [ "$VARIANT" = "wine" ]; then
         wineserver -k; echo "64-bit and 32-bit (WoW64) cmd.exe ran"'
 else
     echo "== Native image carries no Wine"
-    run '! command -v wine && ! dpkg -l | grep -qi wine'
+    run 'set -e
+         if command -v wine; then echo "wine is in the native image" >&2; exit 1; fi
+         if dpkg -l | grep -qi wine; then echo "wine packages are in the native image" >&2; exit 1; fi'
 fi
 
 echo "== Startup banner: the approved asset is in the image, once, byte for byte"
@@ -45,16 +52,20 @@ grep -q "Conan Exiles Enhanced Dedicated Server" <<< "$banner"
 if [ "$VARIANT" = "wine" ]; then grep -q " · wine-" <<< "$banner"; else grep -q " · native Linux" <<< "$banner"; fi
 if grep -q "$(printf '\033')" <<< "$banner"; then echo "escape bytes in a non-TTY banner" >&2; exit 1; fi
 
-echo "== A2S healthcheck: healthy only when something answers on the query port"
+echo "== A2S healthcheck: answers only when something replies on the query port"
+# Contract: healthcheck.sh sends one A2S_INFO request to 127.0.0.1:$QUERY_PORT and
+# succeeds if ANY UDP reply arrives; it does not parse the reply. The stub below
+# therefore sends a plausible A2S_INFO reply, but the assertion is about a reply
+# arriving, not about A2S protocol validity or the server browser.
 run 'set -e
      export QUERY_PORT=27099
-     ! /home/steam/server/healthcheck.sh
+     if /home/steam/server/healthcheck.sh; then echo "healthy with nothing listening" >&2; exit 1; fi
      cat > /tmp/a2s.py <<PY
 import socket
 sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 sock.bind(("127.0.0.1", 27099))
 data, peer = sock.recvfrom(1024)
-sock.sendto(b"\xff\xff\xff\xffSource Engine Query\0", peer)
+sock.sendto(b"\xff\xff\xff\xffI\x11cee-smoke-stub\x00", peer)
 PY
      python3 /tmp/a2s.py &
      ok=0
@@ -65,7 +76,8 @@ PY
      [ "$ok" = 1 ]'
 
 echo "== Mod list parsing and Workshop reply mapping (no network)"
-run '. /home/steam/server/functions.sh
+run 'set -e
+     . /home/steam/server/functions.sh
      test "$(MODS="1, 2,,abc,1,../x,3" mod_ids quiet | tr "\n" " ")" = "1 2 3 "
      curl() { echo "{\"response\":{\"publishedfiledetails\":[{\"publishedfileid\":\"111\",\"result\":1,\"children\":[{\"publishedfileid\":\"999\",\"sortorder\":1}],\"time_updated\":1700000001},{\"publishedfileid\":\"222\",\"result\":9},{\"publishedfileid\":\"333\",\"result\":1,\"time_updated\":1700000003}]}}"; }
      test "$(get_mod_times 111 222 333 | tr "\n" ";")" = "111 1700000001;333 1700000003;"'
