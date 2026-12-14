@@ -47,7 +47,7 @@ echo '{"response":{"result":1,"resultcount":3,"publishedfiledetails":[{"publishe
 EOF
   printf '#!/bin/bash\nexec /bin/sleep 0.1\n' > "$SHADOW/sleep"; chmod +x "$SHADOW"/*
   echo "Idx | Char name | Player name | User ID | Platform ID | Platform Name" > /tmp/players
-  watchdog() { PATH="$SHADOW:$PATH" RCON_PASSWORD=x RCON_PORT=1 timeout "$1" bash -c 'SECONDS=3700; . "$0"/watchdog.sh' "$S" 2>&1; }
+  watchdog() { PATH="$SHADOW:$PATH" RCON_PASSWORD=x RCON_PORT=1 timeout "$1" bash -c 'SECONDS=${UPTIME:-3700}; . "$0"/watchdog.sh' "$S" 2>&1; }
 
   # start.sh with the native layout and a stand-in DepotDownloader, which does what the word in
   # /tmp/dd-server or /tmp/dd-MODID says: ok (the default) installs, offline fails before touching a file,
@@ -131,6 +131,15 @@ EOF
       echo ok > /tmp/dd-111; start MODS=111
       [ "$(cat "$MODS_DIR/111/mod111.pak")" = "pak 111" ] && [ "$(cat "$MODS_DIR/111/.updated")" = 2 ] \
         && [ "$(ls -A "$MODS_DIR")" = $'111\nmodlist.txt' ] && [ ! -e "$MODS_DIR/111/.failed" ] ;;
+    watchdog-number-settings)
+      # 08 is 8 hours: not yet after 1 h, due after 8 h.
+      start_stub exits
+      out=$(RESTART_INTERVAL_HOURS=08 MOD_UPDATE_RESTART=false WINE=true watchdog 6); rc=$?; [ $rc = 124 ] && alive || return 1
+      out=$(UPTIME=28900 RESTART_INTERVAL_HOURS=08 MOD_UPDATE_RESTART=false WINE=true watchdog 60); rc=$?; [ $rc = 0 ] && ! alive || return 1
+      # Not a number: warned about, and the default (5 warnings, no scheduled restart) applies.
+      start_stub exits; mkdir -p "$MODS_DIR/111"; echo 1 > "$MODS_DIR/111/.updated"
+      out=$(MODS=111 MOD_UPDATE_RESTART=true RESTART_INTERVAL_HOURS=1.5 RESTART_WARNING_MINUTES=abc WINE=true watchdog 60); rc=$?
+      [ $rc = 0 ] && ! alive && [ "$(wc -l < /tmp/broadcasts)" = 5 ] && [ "$(grep -c 'WARN.*is not a whole number' <<<"$out")" = 2 ] ;;
     *) echo "unknown case $case_"; return 2 ;;
   esac
   local ok=$?
@@ -138,7 +147,7 @@ EOF
   return $ok
 }
 
-cases="wine-graceful native-graceful wine-lingers not-found scheduled-restart-when-empty scheduled-restart-lingering no-restart-with-players mod-update-restart no-restart-for-uninstalled-mod no-restart-when-rcon-fails first-install-fails update-fails-offline broken-off-download-is-not-started mods-order-and-failure failed-mod-update-keeps-the-good-copy"
+cases="wine-graceful native-graceful wine-lingers not-found scheduled-restart-when-empty scheduled-restart-lingering no-restart-with-players mod-update-restart no-restart-for-uninstalled-mod no-restart-when-rcon-fails first-install-fails update-fails-offline broken-off-download-is-not-started mods-order-and-failure failed-mod-update-keeps-the-good-copy watchdog-number-settings"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 for c in $cases; do
   { { declare -f inner; echo 'inner "$@"'; } | docker run --rm -i --entrypoint bash "$IMAGE" -s "$c" > "$tmp/$c.out" 2>&1; echo $? > "$tmp/$c.rc"; } &

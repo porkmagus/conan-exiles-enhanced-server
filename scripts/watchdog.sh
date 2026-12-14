@@ -36,9 +36,21 @@ restart_server() {
   exit 0
 }
 
+# Sets the variable $1 to a plain decimal number (08 is 8), or to the default $2 if it is empty or not one.
+whole_number() {
+  if [[ "${!1}" =~ ^[0-9]+$ ]]; then
+    printf -v "$1" %d "$((10#${!1}))"
+  else
+    [ -z "${!1}" ] || Log WARN "$1='${!1}' is not a whole number; using $2"
+    printf -v "$1" %d "$2"
+  fi
+}
+whole_number RESTART_INTERVAL_HOURS 0
+whole_number RESTART_WARNING_MINUTES 5
+
 # An empty RCON password makes RCON unusable (the server refuses it), so restarts could not warn players
 # and a scheduled restart could never see that the server is empty.
-if [ -z "${RCON_PASSWORD}" ] && { [ "${MOD_UPDATE_RESTART}" = "true" ] || [ "${RESTART_INTERVAL_HOURS:-0}" -gt 0 ]; }; then
+if [ -z "${RCON_PASSWORD}" ] && { [ "${MOD_UPDATE_RESTART}" = "true" ] || [ "${RESTART_INTERVAL_HOURS}" -gt 0 ]; }; then
   Log WARN "RCON_PASSWORD is empty: restarts will not warn players, and scheduled restarts will not happen"
 fi
 
