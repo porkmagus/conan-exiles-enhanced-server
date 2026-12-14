@@ -87,9 +87,8 @@ ENV HOME=/home/steam \
     RESTART_WARNING_MINUTES=5 \
     RESTART_INTERVAL_HOURS=0
 
-COPY ./scripts /home/steam/server/
-
-COPY branding /branding
+COPY scripts/*.sh /home/steam/server/
+COPY scripts/branding /branding
 
 RUN mkdir -p /home/steam/server-files && \
     chmod +x /home/steam/server/*.sh

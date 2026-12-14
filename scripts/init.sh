@@ -2,10 +2,11 @@
 # shellcheck source=scripts/functions.sh
 source "/home/steam/server/functions.sh"
 
-LogAction "Set file permissions"
+Banner
+Log INIT "Setting file permissions"
 
 if [ -z "${PUID}" ] || [ -z "${PGID}" ]; then
-    LogError "PUID and PGID not set. Please set these in the environment variables."
+    Log ERROR "PUID and PGID not set. Please set these in the environment variables."
     exit 1
 else
     usermod -o -u "${PUID}" steam
@@ -14,12 +15,10 @@ fi
 
 chown -R steam:steam /home/steam/
 
-cat /branding
-
 if [ "${UPDATE_ON_START:-true}" = "true" ]; then
     install
 else
-    LogWarn "UPDATE_ON_START is set to false, skipping server update"
+    Log WARN "UPDATE_ON_START is set to false, skipping server update"
 fi
 
 chown -R steam:steam /home/steam/server-files

@@ -1,42 +1,51 @@
 #!/bin/bash
 
-#================
-# Log Definitions
-#================
-export LINE='\n'
-export RESET='\033[0m'
-export WhiteText='\033[0;37m'
+# Log output is plain text. Colour is added only on a terminal, and never when
+# NO_COLOR is set (https://no-color.org). Every line goes to stdout so the order
+# in `docker logs` is the order it happened.
+COLOR=
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-dumb}" != dumb ]; then
+  COLOR=1
+fi
 
-# Bold
-export RedBoldText='\033[1;31m'
-export GreenBoldText='\033[1;32m'
-export YellowBoldText='\033[1;33m'
-export CyanBoldText='\033[1;36m'
-#================
-# End Log Definitions
-#================
-
-LogInfo() {
-  Log "$1" "$WhiteText"
-}
-LogWarn() {
-  Log "$1" "$YellowBoldText"
-}
-LogError() {
-  Log "$1" "$RedBoldText"
-}
-LogSuccess() {
-  Log "$1" "$GreenBoldText"
-}
-LogAction() {
-  Log "$1" "$CyanBoldText" "====" "===="
-}
+# Log TAG MESSAGE: prints "[TAG]   MESSAGE". The message is printed literally.
+# OK, WARN and ERROR are green, yellow and red; INFO is uncoloured; any other
+# tag (INIT, UPDATE, MODS, START, STOP, RESTART) is cyan.
 Log() {
-  local message="$1"
-  local color="$2"
-  local prefix="$3"
-  local suffix="$4"
-  printf "$color%s$RESET$LINE" "$prefix$message$suffix"
+  local label="[$1]" color=36
+  case "$1" in
+    OK)    label="[ OK ]"; color=32 ;;
+    WARN)  color=33 ;;
+    ERROR) color=31 ;;
+    INFO)  color= ;;
+  esac
+  if [ -n "$COLOR" ] && [ -n "$color" ]; then
+    printf '\033[1;%sm%-8s\033[0m %s\n' "$color" "$label" "$2"
+  else
+    printf '%-8s %s\n' "$label" "$2"
+  fi
+}
+
+# The startup banner: the approved HamCult asset, printed whole and unmodified,
+# then the game and the actual runtime.
+Banner() {
+  local amber='' os runtime
+  if [ -n "$COLOR" ]; then
+    case "${COLORTERM:-}:${TERM:-}" in
+      truecolor:*|24bit:*) amber='38;2;214;166;76' ;;
+      *:*256color*) amber='38;5;179' ;;
+    esac
+  fi
+  # shellcheck source=/dev/null
+  os=$(. /etc/os-release && echo "$PRETTY_NAME")
+  runtime="native Linux"
+  if [ "${WINE}" = "true" ]; then
+    runtime=$(wine --version 2>/dev/null || echo "Wine (version unknown)")
+  fi
+  if [ -n "$amber" ]; then printf '\033[%sm' "$amber"; fi
+  cat /branding
+  if [ -n "$amber" ]; then printf '\033[0m'; fi
+  printf '\nConan Exiles Enhanced Dedicated Server\n%s · %s · %s\n\n' "$os" "$(uname -m)" "$runtime"
 }
 
 set_ini_value() {
@@ -44,7 +53,7 @@ set_ini_value() {
 }
 
 install() {
-  LogInfo "Installing Conan Exiles Enhanced Dedicated Server"
+  Log UPDATE "Installing Conan Exiles Enhanced Dedicated Server"
 
   local os="linux"
   if [ "${WINE}" = "true" ]; then
@@ -58,7 +67,7 @@ install() {
     -dir /home/steam/server-files \
     -validate
 
-  LogSuccess "Server install complete"
+  Log OK "Server install complete"
 }
 
 get_mod_time_updated() {
@@ -72,7 +81,7 @@ get_mod_time_updated() {
 # Returns 1 if it is not able to be shutdown
 shutdown_server() {
   local return_val=0
-  LogAction "Attempting graceful server shutdown"
+  Log STOP "Attempting graceful server shutdown"
 
   local pid
   pid=$(pgrep -f "ConanSandboxServer-(Linux|Win64)-Shipping")
@@ -93,13 +102,13 @@ shutdown_server() {
     done
 
     if kill -0 "$pid" 2>/dev/null; then
-      LogWarn "Server did not shutdown gracefully, forcing shutdown"
+      Log WARN "Server did not shutdown gracefully, forcing shutdown"
       return_val=1
     else
-      LogSuccess "Server shutdown gracefully"
+      Log OK "Server shutdown gracefully"
     fi
   else
-    LogWarn "Server process not found"
+    Log WARN "Server process not found"
     return_val=1
   fi
 

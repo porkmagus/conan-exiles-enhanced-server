@@ -1,7 +1,9 @@
+# HamCult Conan Exiles Enhanced server. Copy .env.example to .env, then: docker compose up -d
+# Images (linux/amd64 only): :latest and :wine run the Windows server under Wine, :native runs the Linux server.
+name: conan-exiles-enhanced
 services:
   conan-exiles-enhanced:
     image: ghcr.io/porkmagus/conan-exiles-enhanced-server:latest
-    platform: linux/amd64
     restart: unless-stopped
     container_name: conan-exiles-enhanced
     stop_grace_period: 180s
@@ -9,7 +11,8 @@ services:
       - 7777:7777/udp
       - 7778:7778/udp
       - 27015:27015/udp
-      - 25575:25575/tcp
+      # RCON is reachable from this host only. Remove "127.0.0.1:" to expose it on the network.
+      - 127.0.0.1:25575:25575/tcp
     env_file:
       - .env
     volumes:

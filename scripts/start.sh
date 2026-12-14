@@ -6,7 +6,7 @@ SERVER_FILES="/home/steam/server-files"
 
 cd "$SERVER_FILES" || exit
 
-LogAction "Starting Conan Exiles Enhanced Dedicated Server"
+Log START "Starting Conan Exiles Enhanced Dedicated Server"
 
 PORT="${PORT:-7777}"
 QUERY_PORT="${QUERY_PORT:-27015}"
@@ -54,7 +54,7 @@ if [ -n "${ADMIN_PASSWORD}" ]; then
 fi
 
 if [ -n "${MODS}" ]; then
-    LogAction "Installing mods"
+    Log MODS "Installing mods"
     MODS_DIR="$SERVER_FILES/ConanSandbox/Mods"
     mkdir -p "$MODS_DIR"
     : > "$MODS_DIR/modlist.txt"
@@ -63,12 +63,12 @@ if [ -n "${MODS}" ]; then
         MOD_ID="${MOD_ID// /}"
         UPDATED=$(get_mod_time_updated "$MOD_ID")
         if [ -n "$UPDATED" ] && [ "$UPDATED" = "$(cat "$MODS_DIR/$MOD_ID/.updated" 2>/dev/null)" ]; then
-            LogInfo "Mod $MOD_ID is up to date."
+            Log MODS "Mod $MOD_ID is up to date"
         else
-            LogInfo "Downloading mod $MOD_ID..."
+            Log MODS "Downloading mod $MOD_ID"
             /depotdownloader/DepotDownloader -app 440900 -pubfile "$MOD_ID" -dir "$MODS_DIR/$MOD_ID" -validate > /dev/null 2>&1 \
                 && echo "$UPDATED" > "$MODS_DIR/$MOD_ID/.updated" \
-                && LogInfo "Mod $MOD_ID installed."
+                && Log MODS "Mod $MOD_ID installed"
         fi
         find "$MODS_DIR/$MOD_ID" -name "*.pak" | while IFS= read -r PAK_FILE; do
             echo "*${MOD_ID}\\$(basename "$PAK_FILE")" >> "$MODS_DIR/modlist.txt"
@@ -83,11 +83,11 @@ else
 fi
 
 if [ ! -f "$EXEC" ]; then
-    LogError "Could not find server executable at: $EXEC"
+    Log ERROR "Could not find server executable at: $EXEC"
     exit 1
 fi
 
-LogInfo "Server starting on port ${PORT}, query port ${QUERY_PORT}, map ${MAP}"
+Log START "Server starting on port ${PORT}, query port ${QUERY_PORT}, map ${MAP}"
 
 ARGS=(
     "${MAP}"

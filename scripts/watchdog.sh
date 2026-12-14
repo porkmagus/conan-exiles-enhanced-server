@@ -25,7 +25,7 @@ server_is_empty() {
 }
 
 restart_server() {
-  LogAction "Restarting server: $1"
+  Log RESTART "Restarting server: $1"
   # As init.sh does on stop: end a server that outlives the graceful wait (Wine can hang after saving).
   if ! shutdown_server; then
     kill -SIGTERM "$(pgrep -f "ConanSandboxServer-(Linux|Win64)-Shipping")"
