@@ -19,7 +19,7 @@ inner() {
   start_stub() {
     case $1 in
       exits) ( exec -a ConanSandboxServer-Win64-Shipping.exe bash -c 'trap "exit 0" INT TERM; while :; do /bin/sleep 0.2; done' ) & ;;
-      lingers) ( exec -a ConanSandboxServer-Win64-Shipping.exe bash -c 'trap "exec python3 -c \"import time; time.sleep(600)\"" INT; trap "exit 0" TERM; while :; do /bin/sleep 0.2; done' ) & ;;
+      lingers) ( exec -a ConanSandboxServer-Win64-Shipping.exe bash -c 'trap "exec /bin/sleep 600" INT; trap "exit 0" TERM; while :; do /bin/sleep 0.2; done' ) & ;;
     esac
     STUB=$!; /bin/sleep 0.5
   }

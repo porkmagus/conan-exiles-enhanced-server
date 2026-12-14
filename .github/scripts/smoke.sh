@@ -10,11 +10,12 @@ WINE_VERSION=11.0.0.0~resolute-1
 run() { docker run --rm --entrypoint bash "$IMAGE" -c "$1"; }
 
 echo "== Base system"
-run '. /etc/os-release; test "$VERSION_ID" = "26.04"; test "$(dpkg --print-architecture)" = amd64
+run 'set -e; . /etc/os-release; test "$VERSION_ID" = "26.04"; test "$(dpkg --print-architecture)" = amd64
      test -z "$(dpkg --print-foreign-architectures)"; ! command -v dotnet
      test "$(id -u steam):$(id -g steam)" = 1000:1000; ! getent passwd ubuntu
      /depotdownloader/DepotDownloader | head -1 | grep -q "DepotDownloader v3.4.0"
-     rcon --version | grep -q 0.10.3; crudini --version; pgrep --version; test -x /home/steam/server/healthcheck.sh'
+     rcon --version | grep -q 0.10.3; pgrep --version; test -x /home/steam/server/healthcheck.sh
+     crudini --version'
 
 if [ "$VARIANT" = "wine" ]; then
     echo "== WineHQ stable, WoW64, 64- and 32-bit"
@@ -50,12 +51,18 @@ run '. /home/steam/server/functions.sh
      curl() { echo "{\"response\":{\"publishedfiledetails\":[{\"publishedfileid\":\"111\",\"result\":1,\"children\":[{\"publishedfileid\":\"999\",\"sortorder\":1}],\"time_updated\":1700000001},{\"publishedfileid\":\"222\",\"result\":9},{\"publishedfileid\":\"333\",\"result\":1,\"time_updated\":1700000003}]}}"; }
      test "$(get_mod_times 111 222 333 | tr "\n" ";")" = "111 1700000001;333 1700000003;"'
 
-echo "== Entrypoint: PUID/PGID remap, ownership, missing server is reported"
+echo "== Entrypoint: PUID/PGID remap, ownership, config kept, missing server is reported"
 parent=$(mktemp -d)
 dir=$parent/server-files
-mkdir "$dir"
+cfg=LinuxServer
+if [ "$VARIANT" = "wine" ]; then cfg=WindowsServer; fi
+mkdir -p "$dir/ConanSandbox/Saved/Config/$cfg" "$dir/ConanSandbox/Mods"
+# Config the operator owns has to survive a start, and an empty MODS means no mods.
+printf '[OtherSection]\nHarvestAmountMultiplier=3\n[RconPlugin]\nRconPassword=old\n' \
+    > "$dir/ConanSandbox/Saved/Config/$cfg/Game.ini"
+printf 'stale\n' > "$dir/ConanSandbox/Mods/modlist.txt"
 set +e
-out=$(docker run --rm -e PUID=1234 -e PGID=2345 -e UPDATE_ON_START=false \
+out=$(docker run --rm -e PUID=1234 -e PGID=2345 -e UPDATE_ON_START=false -e RCON_PASSWORD=pw \
     -v "$dir:/home/steam/server-files" "$IMAGE" 2>&1)
 rc=$?
 set -e
@@ -64,6 +71,10 @@ test "$rc" -ne 0
 grep -q "UPDATE_ON_START is set to false" <<< "$out"
 grep -q "Nothing to start: UPDATE_ON_START=false" <<< "$out"
 grep -q "Set UPDATE_ON_START=true for the first start" <<< "$out"
+game="$dir/ConanSandbox/Saved/Config/$cfg/Game.ini"
+grep -qx "HarvestAmountMultiplier=3" "$game"
+grep -qE "^RconPassword *= *pw$" "$game"
+test ! -e "$dir/ConanSandbox/Mods/modlist.txt"
 test "$(docker run --rm -v "$dir:/d" --entrypoint stat "$IMAGE" -c %u:%g /d/steam_appid.txt)" = 1234:2345
 docker run --rm -v "$parent:/p" --entrypoint rm "$IMAGE" -rf /p/server-files
 rmdir "$parent"

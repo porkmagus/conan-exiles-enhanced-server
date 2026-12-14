@@ -73,7 +73,7 @@ To use the native server, change the image tag to `:native`.
 | `RCON_PORT` | `25575` | TCP RCON port. |
 | `MAX_PLAYERS` | `40` | Maximum players. |
 | `SERVER_NAME` | `Conan Exiles Enhanced Server` | Name shown in the server browser. |
-| `SERVER_PASSWORD` | empty | Join password. Empty means a public server. The game prints its own command line, password included, in its startup log. |
+| `SERVER_PASSWORD` | empty | Join password. Empty means a public server. The game prints its own command line, password included, in its startup log, so the container warns when this is set. |
 | `RCON_PASSWORD` | empty | RCON password. Needed for restart warnings and empty-server detection. |
 | `ADMIN_PASSWORD` | empty | In-game admin password, written to `ServerSettings.ini` when set. |
 | `MODS` | empty | Comma-separated Steam Workshop IDs, in load order (for example `3722388367,3720904511`). |
@@ -101,7 +101,7 @@ RCON is published on the host's loopback interface only. Remove `127.0.0.1:` fro
 
 On every start the container:
 
-- rewrites `Game.ini` with only the RCON section (`RconEnabled`, `RconPassword`, `RconPort`);
+- sets `RconEnabled`, `RconPassword` and `RconPort` in the `[RconPlugin]` section of `Game.ini`, leaving every other section and key in that file alone;
 - sets `AdminPassword` in `ServerSettings.ini` when `ADMIN_PASSWORD` is set;
 - copies newer `.ini` files between `LinuxServer` and `WindowsServer`, so you can switch between `:native` and `:latest` with the same folder.
 
@@ -110,7 +110,7 @@ The Wine prefix lives inside the container, not in `server-files`, and is recrea
 ## Updates, mods and restarts
 
 - **Server updates:** with `UPDATE_ON_START=true` every start runs DepotDownloader against the Steam depot and downloads what changed.
-- **Mods:** every start compares each mod's Workshop update time with the installed copy and downloads only changed mods. `ConanSandbox/Mods/modlist.txt` is rebuilt from `MODS`, in that order. If `MODS` is empty, `modlist.txt` is left as it is.
+- **Mods:** every start compares each mod's Workshop update time with the installed copy and downloads only changed mods. `ConanSandbox/Mods/modlist.txt` is rebuilt from `MODS`, in that order. If `MODS` is empty, no mods are loaded and a `modlist.txt` left by an earlier run is removed.
 - **Mod-update restart:** with `MOD_UPDATE_RESTART=true` a watchdog checks every 10 minutes, warns players over RCON, then restarts.
 - **Scheduled restart:** with `RESTART_INTERVAL_HOURS` above `0`, the watchdog restarts the server once it is older than that and nobody is online.
 - **Restarting:** the server is stopped so that it saves the world, then the container exits and `restart: unless-stopped` starts it again. `stop_grace_period: 180s` gives it time to finish.
