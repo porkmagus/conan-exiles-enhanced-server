@@ -23,9 +23,11 @@ mods_have_updates() {
   return 1
 }
 
+# The reply starts with a header line, also when nobody is online. Without it the answer is unknown.
 server_is_empty() {
-  PLAYERS=$(rcon_command "listplayers") || return 1
-  ! echo "$PLAYERS" | grep -qE '^ *[0-9]+ *\|'
+  local players
+  players=$(rcon_command "listplayers") || return 1
+  grep -q '^Idx' <<< "$players" && ! grep -qE '^ *[0-9]+ *\|' <<< "$players"
 }
 
 restart_server() {
