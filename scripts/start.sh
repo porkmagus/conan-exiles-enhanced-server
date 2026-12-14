@@ -11,11 +11,6 @@ QUERY_PORT="${QUERY_PORT:-27015}"
 RCON_PORT="${RCON_PORT:-25575}"
 MAX_PLAYERS="${MAX_PLAYERS:-40}"
 SERVER_NAME="${SERVER_NAME:-Conan Exiles Enhanced Server}"
-SERVER_PASSWORD="${SERVER_PASSWORD:-}"
-RCON_PASSWORD="${RCON_PASSWORD:-}"
-
-ADMIN_PASSWORD="${ADMIN_PASSWORD:-}"
-MODS="${MODS:-}"
 MAP="${MAP:-/Game/Maps/ConanSandbox/ConanSandbox}"
 
 if [ "${WINE}" = "true" ]; then
@@ -89,7 +84,6 @@ if [ -n "${ADMIN_PASSWORD}" ]; then
 fi
 
 if [ -n "${MODS}" ]; then
-    MODS_DIR="$SERVER_FILES/ConanSandbox/Mods"
     mkdir -p "$MODS_DIR"
     mapfile -t MOD_IDS < <(mod_ids warn)
     Log MODS "Checking ${#MOD_IDS[@]} mod(s)"
@@ -159,7 +153,6 @@ if [ -n "${MODS}" ]; then
 else
     # MODS is the list the server loads, so an empty MODS means no mods. A list
     # left by an earlier run would keep those mods loaded, so it is removed.
-    MODS_DIR="$SERVER_FILES/ConanSandbox/Mods"
     if [ -e "$MODS_DIR/modlist.txt" ]; then
         rm -f "$MODS_DIR/modlist.txt"
         Log MODS "MODS is empty; removed the mod list left by an earlier run"

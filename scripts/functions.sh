@@ -1,5 +1,8 @@
 #!/bin/bash
 
+# shellcheck disable=SC2034  # read by start.sh and watchdog.sh, which source this file
+MODS_DIR="/home/steam/server-files/ConanSandbox/Mods"
+
 # Log output is plain text. Colour is added only on a terminal, and never when
 # NO_COLOR is set (https://no-color.org). Every line goes to stdout so the order
 # in `docker logs` is the order it happened.

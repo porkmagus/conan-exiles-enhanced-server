@@ -2,8 +2,6 @@
 # shellcheck source=scripts/functions.sh
 source "/usr/local/lib/conan-server/functions.sh"
 
-MODS_DIR="/home/steam/server-files/ConanSandbox/Mods"
-
 rcon_command() {
   rcon --address "127.0.0.1:${RCON_PORT}" --password "${RCON_PASSWORD}" "$1"
 }
