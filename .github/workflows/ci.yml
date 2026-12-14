@@ -74,6 +74,8 @@ jobs:
           push: false
       - name: Smoke test
         run: .github/scripts/smoke.sh "$IMAGE:${{ matrix.variant }}-tested" ${{ matrix.variant }}
+      - name: Stop and restart logic (stand-in servers, about 35 s)
+        run: .github/scripts/lifecycle.sh "$IMAGE:${{ matrix.variant }}-tested"
       - name: Rehearse publishing the tested image into a local registry
         run: |
           for tag in ${{ matrix.tags }}; do
