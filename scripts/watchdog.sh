@@ -35,6 +35,12 @@ restart_server() {
   exit 0
 }
 
+# An empty RCON password makes RCON unusable (the server refuses it), so restarts could not warn players
+# and a scheduled restart could never see that the server is empty.
+if [ -z "${RCON_PASSWORD}" ] && { [ "${MOD_UPDATE_RESTART}" = "true" ] || [ "${RESTART_INTERVAL_HOURS:-0}" -gt 0 ]; }; then
+  Log WARN "RCON_PASSWORD is empty: restarts will not warn players, and scheduled restarts will not happen"
+fi
+
 while true; do
   sleep 600
 

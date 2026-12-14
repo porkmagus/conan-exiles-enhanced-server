@@ -36,15 +36,16 @@ Banner() {
       *:*256color*) amber='38;5;179' ;;
     esac
   fi
+  # The approved asset is the first output, whole and untouched; probing comes after it.
+  if [ -n "$amber" ]; then printf '\033[%sm' "$amber"; fi
+  cat /branding || Log ERROR "Cannot read /branding"
+  if [ -n "$amber" ]; then printf '\033[0m'; fi
   # shellcheck source=/dev/null
   os=$(. /etc/os-release && echo "$PRETTY_NAME")
   runtime="native Linux"
   if [ "${WINE}" = "true" ]; then
     runtime=$(wine --version 2>/dev/null || echo "Wine (version unknown)")
   fi
-  if [ -n "$amber" ]; then printf '\033[%sm' "$amber"; fi
-  cat /branding
-  if [ -n "$amber" ]; then printf '\033[0m'; fi
   printf '\nConan Exiles Enhanced Dedicated Server\n%s · %s · %s\n\n' "$os" "$(uname -m)" "$runtime"
 }
 

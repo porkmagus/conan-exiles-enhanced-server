@@ -38,6 +38,7 @@ jobs:
           test "$(git ls-files | grep -ciE '(^|/)(docker-)?compose[^/]*\.ya?ml$')" = 1
 
   build:
+    name: build (${{ matrix.variant }})
     needs: lint
     runs-on: ubuntu-24.04
     services:
