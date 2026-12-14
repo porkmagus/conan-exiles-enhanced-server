@@ -13,7 +13,7 @@ ran, and the entry is only as good as the commit it was run against.
 |---|---|
 | `lint` | every script parses (`bash -n`), ShellCheck is clean at warning level, the Compose file renders, there is exactly one, and the README copy matches it |
 | `smoke.sh` | base system (Ubuntu 26.04, amd64, no foreign architectures, `steam` at 1000:1000), WineHQ stable 11.0.0.0 WoW64 runs 64- and 32-bit code, the banner in the image is byte-identical to `scripts/branding` and is printed first, `Game.ini` keeps sections the container does not own, the `[RconPlugin]` keys and `AdminPassword` are written, the newer copy of a config file wins in both directions between `LinuxServer` and `WindowsServer`, an empty `MODS` removes a stale `modlist.txt`, the `steam` user cannot write to the scripts that root runs, or to any folder above them, the healthcheck fails with nothing listening and succeeds when a UDP reply arrives on the query port, mod IDs and Workshop replies are parsed as intended, `PUID`/`PGID` are applied and a missing server is reported with a non-zero exit |
-| `lifecycle.sh` | stop and restart logic with stand-in servers: graceful stop (Wine and native), a Wine process that outlives the graceful wait, "server not found", scheduled restart when empty, scheduled restart with a lingering process, no restart while players are online, mod-update restart with warnings, no restart for a mod that never installed, no scheduled restart when RCON does not answer or its reply is blank, `RESTART_INTERVAL_HOURS` and `RESTART_WARNING_MINUTES` that are not whole numbers fall back to their defaults with a warning, a config file that cannot be edited is reported and left as it was, a failed first download exits, an update that cannot reach Steam starts the installed files, a download that broke off part-way is not started (also not on a later start without Steam) until one finishes, `modlist.txt` follows `MODS` order and leaves out a mod whose download broke off, a mod update that breaks off leaves the installed copy unchanged and in use and is not restarted for again but is retried on the next start, a stop that arrives while the start script is still downloading (it must end within 10 s, with `docker stop` returning 0 and no OOM or exit 137), Xvfb runs again after a container restart that left its lock file behind (Wine image), and `docker stop` with a server running reaching it as SIGINT (Wine) or SIGTERM (native) |
+| `lifecycle.sh` | stop and restart logic with stand-in servers: graceful stop (Wine and native), a Wine process that outlives the graceful wait (also when the previous run left a finished log), a server that hangs after saving is ended once it has saved and not before, a second stop during the first sends no second SIGINT, the server is asked to save even if the stop marker cannot be written, "server not found", scheduled restart when empty, scheduled restart with a lingering process, no restart while players are online, mod-update restart with warnings, no restart for a mod that never installed, no scheduled restart when RCON does not answer or its reply is blank, `RESTART_INTERVAL_HOURS` and `RESTART_WARNING_MINUTES` that are not whole numbers fall back to their defaults with a warning, a config file that cannot be edited is reported and left as it was, a failed first download exits, an update that cannot reach Steam starts the installed files, a download that broke off part-way is not started (also not on a later start without Steam) until one finishes, `modlist.txt` follows `MODS` order and leaves out a mod whose download broke off, a mod update that breaks off leaves the installed copy unchanged and in use and is not restarted for again but is retried on the next start, a stop that arrives while the start script is still downloading (it must end within 10 s, with `docker stop` returning 0 and no OOM or exit 137), Xvfb runs again after a container restart that left its lock file behind (Wine image), and `docker stop` with a server running reaching it as SIGINT (Wine) or SIGTERM (native) |
 | registry rehearsal | the tested image can be pushed by tag to a registry, and carries the committing SHA in `org.opencontainers.image.revision` |
 | build cache | both variants import and export BuildKit layers through the GitHub Actions cache, scoped `native` / `wine`; a cache entry only satisfies a layer whose command, base digest and copied inputs are identical |
 
@@ -116,16 +116,43 @@ in a disposable folder. No human client joined.
 For the two watchdog rows the image's own `watchdog.sh` was started by a wrapper that
 waits for the query port, presets `SECONDS` and shortens the 600 s poll to 5 s.
 
-What a stop looks like, traced once on Wine: the world database was last written 3 s
-after the SIGINT and the game logged `PreExit Game`, then the process stayed, with its
-command line intact, until the SIGTERM at 30 s. The native server also logged `PreExit
-Game` within 1 s and stayed until the SIGTERM. So the `[WARN] … forcing shutdown` line
-is normal on both. The game logs `CTRL-C TO FORCE QUIT` after the first SIGINT: a second
-one, sent 1.2 s later, ended the Wine process within 2 s, and the database was intact.
+At that commit every stop ended with `[WARN] … forcing shutdown`: the game saves, then
+hangs with its command line intact until the SIGTERM at 30 s. The game logs `CTRL-C TO
+FORCE QUIT` after the first SIGINT: a second one, sent 1.2 s later, ended the Wine process
+within 2 s, and the database was intact. The next section is about the change that followed.
 
 `ServerPassword` in `ServerSettings.ini` does not replace `SERVER_PASSWORD`: with only
 the ini key set the A2S reply said "no password", with the command-line option it said
 "password".
+
+## Real game, 2026-12-14, stopping (both variants)
+
+Four stops were traced by polling every file in `ConanSandbox/Saved`, at 4 CPUs and at
+0.15 CPU, to find what shows that the save has finished. Times are from the stop signal:
+
+| | `PreExit Game` | last write to `game_0.db` | last write to the log |
+|---|---|---|---|
+| Wine, 4 CPUs | 3.7 s | 4.4 s | 4.6 s |
+| Wine, 0.15 CPU | 7.2 s | 17.5 s | 17.9 s |
+| Native, 4 CPUs | 1.1 s | 1.3 s | 1.5 s |
+| Native, 0.15 CPU | 2.7 s | 8.8 s | 9.0 s |
+
+So `PreExit Game` comes before the save ends. The last log line, `ClientLoadingScreenStopped`,
+appears once per log and followed the last database write each time. The server is now ended
+when that line is there and the database files have been untouched for 2 s. Without that
+within 30 s, it is ended as before, with the `[WARN]`.
+
+With that change, a world nobody had joined, one stop per row:
+
+| `docker stop` | Wine | Native |
+|---|---|---|
+| 4 CPUs | 4.8 s | 4.5 s |
+| 0.15 CPU | 23.3 s | 14.3 s |
+| 1 s after the `steam` user began a stop, as the watchdog does | 3.7 s, one SIGINT | 3.2 s |
+
+Each logged `[ OK ] Server shutdown gracefully`, exit 143, no OOM; the last database write was
+2.2 to 3.3 s before that line; `PRAGMA integrity_check` returned `ok`. After each of the first
+two stops per variant the server started again on the same files and answered A2S.
 
 ## Checked by hand, once
 
@@ -148,7 +175,7 @@ the ini key set the A2S reply said "no password", with the command-line option i
 | The native image appearing in the in-game server browser | direct connection works; the browser listing is a documented limitation of the native build |
 | A player joining the real server | the real-game runs above verified readiness over A2S and RCON only; no client joined |
 | A real mod update that fails part-way | tested with a stand-in DepotDownloader only; the real mod update above succeeded |
-| `docker stop` while the watchdog is already stopping the server | it would send a second SIGINT, which the game takes as "force quit". One forced quit 1.2 s after the first SIGINT left the database intact; whether an earlier one can lose the last save is unknown |
+| A stop whose save takes longer than 30 s | the server is ended at 30 s, as it always was, even if it is still saving. The slowest save seen took 17.5 s, for a new world on 0.15 CPU. Needs a large world on a slow host |
 | Logo provenance beyond the commit that added it | `scripts/hamcult.png` was named and committed by the repository owner; the upstream repository contains no images at all, only a plain-text `branding` banner, so nothing in that file was copied from upstream |
 
 ## Known behaviour, not a defect

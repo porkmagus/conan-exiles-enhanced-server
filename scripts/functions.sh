@@ -108,6 +108,16 @@ get_mod_times() {
     | awk -F'[^0-9]+' '/publishedfileid/ { id = $2; next } id { print id, $2; id = "" }'
 }
 
+# True once the stopping game with PID $1 has finished saving: it has logged its last line since the stop
+# began, and nothing has written to the world database for 2 s. "PreExit Game" alone is too early: the
+# save goes on after it.
+server_has_saved() {
+  local saved=/home/steam/server-files/ConanSandbox/Saved
+  [ "$saved/Logs/ConanSandbox.log" -nt "/tmp/stopping-$1" ] \
+    && tail -c 200000 "$saved/Logs/ConanSandbox.log" 2>/dev/null | sed '0,/PreExit Game/d' | grep -qa ClientLoadingScreenStopped \
+    && [ -z "$(find "$saved" -maxdepth 1 -name '*.db*' -newermt '2 seconds ago' -print -quit)" ]
+}
+
 # Attempt to shutdown the server gracefully
 # Returns 0 if it is shutdown
 # Returns 1 if it is not able to be shutdown
@@ -120,19 +130,28 @@ shutdown_server() {
   if [ -n "$pid" ]; then
     # Under Wine, SIGTERM ends the Windows server at once without saving;
     # SIGINT reaches it as a console Ctrl-C, so it saves the world and exits.
-    if [ "${WINE}" = "true" ]; then
+    # The game takes a second Ctrl-C as "force quit", so a stop that arrives during
+    # another one (docker stop during a watchdog restart) only waits with it.
+    # If the marker cannot be made (full disk), the server must still be asked to save.
+    if ! mkdir "/tmp/stopping-$pid" 2>/dev/null && [ -d "/tmp/stopping-$pid" ]; then
+      Log STOP "The server is already stopping"
+    elif [ "${WINE}" = "true" ]; then
       kill -SIGINT "$pid"
     else
       kill -SIGTERM "$pid"
     fi
 
     local count=0
-    while [ $count -lt 30 ] && kill -0 "$pid" 2>/dev/null; do
+    while [ $count -lt 30 ] && kill -0 "$pid" 2>/dev/null && ! server_has_saved "$pid"; do
       sleep 1
       count=$((count + 1))
     done
 
-    if kill -0 "$pid" 2>/dev/null; then
+    if server_has_saved "$pid"; then
+      # The game hangs after saving instead of exiting.
+      kill -SIGTERM "$pid" 2>/dev/null
+      Log OK "Server shutdown gracefully"
+    elif kill -0 "$pid" 2>/dev/null; then
       Log WARN "Server did not shutdown gracefully, forcing shutdown"
       # Use the PID we already hold: once the Windows process has saved, its command
       # line is empty and pgrep can no longer find it.

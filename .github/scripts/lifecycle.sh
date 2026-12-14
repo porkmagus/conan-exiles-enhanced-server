@@ -12,6 +12,7 @@ inner() {
   set -m  # background jobs would otherwise start with SIGINT ignored, which a trap cannot undo
   local SHADOW=/tmp/shadow; mkdir -p "$SHADOW" /home/steam/server-files/ConanSandbox/Mods
   local MODS_DIR=/home/steam/server-files/ConanSandbox/Mods
+  local SAVED=/home/steam/server-files/ConanSandbox/Saved; mkdir -p "$SAVED/Logs"
   # A stand-in whose command line matches what server_pid looks for.
   #   exits:  stops on SIGINT or SIGTERM
   #   term:   stops on SIGTERM only, as the native server is asked to
@@ -21,6 +22,14 @@ inner() {
     case $1 in
       exits) ( exec -a ConanSandboxServer-Win64-Shipping.exe bash -c 'trap "exit 0" INT TERM; while :; do /bin/sleep 0.2; done' ) & ;;
       term) ( exec -a ConanSandboxServer-Linux-Shipping bash -c 'trap "" INT; trap "exit 0" TERM; while :; do /bin/sleep 0.2; done' ) & ;;
+      # saves: as the real game, on SIGINT it logs PreExit, pauses, writes its database for 3 s, logs its
+      #        last line and then hangs. One late write checks that a busy database is waited for.
+      #        Each SIGINT is counted.
+      saves) ( exec -a ConanSandboxServer-Win64-Shipping.exe bash -c 'trap "echo INT >> /tmp/signals; stop=1" INT
+        while [ -z "$stop" ]; do /bin/sleep 0.2; done; echo "LogInit: Display: PreExit Game." >> "$0/Logs/ConanSandbox.log"
+        /bin/sleep 3; for i in 1 2 3 4 5 6; do /bin/sleep 0.5; echo $i >> "$0/game_0.db-wal"; done
+        echo "BattlEyeLogging: BattlEyeClient: ClientLoadingScreenStopped" >> "$0/Logs/ConanSandbox.log"
+        /bin/sleep 1.5; echo 7 >> "$0/game_0.db-wal"; while :; do /bin/sleep 0.2; done' "$SAVED" ) & ;;
       lingers) ( exec -a ConanSandboxServer-Win64-Shipping.exe bash -c 'trap "exec /bin/sleep 600" INT; trap "exit 0" TERM; while :; do /bin/sleep 0.2; done' ) & ;;
     esac
     STUB=$!; /bin/sleep 0.5
@@ -74,9 +83,22 @@ EOF
       out=$(shutdown_server); rc=$?
       [ $rc = 0 ] && ! alive && grep -q 'OK' <<<"$out" ;;
     wine-lingers)
+      # The finished log of the previous run does not mean that this one has saved.
+      printf '%s\n' 'LogInit: Display: PreExit Game.' 'BattlEyeClient: ClientLoadingScreenStopped' > "$SAVED/Logs/ConanSandbox.log"
       WINE=true; start_stub lingers; t0=$SECONDS; out=$(shutdown_server); rc=$?; t1=$SECONDS
       # Saved, outlived the wait, was ended by SIGTERM despite pgrep no longer seeing it.
       [ $rc = 1 ] && ! alive && grep -q 'forcing shutdown' <<<"$out" && [ $((t1 - t0)) -ge 29 ] ;;
+    stop-ends-once-saved)
+      WINE=true; start_stub saves; t0=$SECONDS; out=$(shutdown_server); rc=$?; t1=$SECONDS
+      [ $rc = 0 ] && ! alive && grep -q 'OK.*shutdown gracefully' <<<"$out" && [ "$(tail -n 1 "$SAVED/game_0.db-wal")" = 7 ] \
+        && [ $((t1 - t0)) -ge 5 ] && [ $((t1 - t0)) -le 20 ] ;;
+    second-stop-joins-the-first)
+      WINE=true; start_stub saves; shutdown_server > /tmp/first & /bin/sleep 1; out=$(shutdown_server; cat /tmp/first); rc=$?
+      ! alive && [ "$(cat /tmp/signals)" = INT ] && [ "$(tail -n 1 "$SAVED/game_0.db-wal")" = 7 ] ;;
+    stop-without-a-marker)  # as on a full disk: the server must still be asked to save
+      mkdir() { return 1; }
+      WINE=true; start_stub saves; out=$(shutdown_server); rc=$?
+      [ $rc = 0 ] && [ "$(cat /tmp/signals)" = INT ] && [ "$(tail -n 1 "$SAVED/game_0.db-wal")" = 7 ] ;;
     not-found)
       out=$(shutdown_server); rc=$?
       [ $rc = 1 ] && grep -q 'not found' <<<"$out" ;;
@@ -156,7 +178,7 @@ EOF
   return $ok
 }
 
-cases="wine-graceful native-graceful wine-lingers not-found scheduled-restart-when-empty scheduled-restart-lingering no-restart-with-players mod-update-restart no-restart-for-uninstalled-mod no-restart-when-rcon-fails no-restart-on-blank-rcon-reply first-install-fails update-fails-offline broken-off-download-is-not-started mods-order-and-failure failed-mod-update-keeps-the-good-copy watchdog-number-settings unreadable-ini-is-reported"
+cases="wine-graceful native-graceful wine-lingers stop-ends-once-saved second-stop-joins-the-first stop-without-a-marker not-found scheduled-restart-when-empty scheduled-restart-lingering no-restart-with-players mod-update-restart no-restart-for-uninstalled-mod no-restart-when-rcon-fails no-restart-on-blank-rcon-reply first-install-fails update-fails-offline broken-off-download-is-not-started mods-order-and-failure failed-mod-update-keeps-the-good-copy watchdog-number-settings unreadable-ini-is-reported"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 for c in $cases; do
   { { declare -f inner; echo 'inner "$@"'; } | docker run --rm -i --entrypoint bash "$IMAGE" -s "$c" > "$tmp/$c.out" 2>&1; echo $? > "$tmp/$c.rc"; } &
