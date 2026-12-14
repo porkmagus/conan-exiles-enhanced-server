@@ -103,6 +103,11 @@ if [ -n "${MODS}" ]; then
         [ "${#MOD_LATEST[@]}" -gt 0 ] || Log WARN "Could not read the Workshop update times; mods will be validated"
     fi
 
+    # DepotDownloader patches files in place, so an installed mod is updated in a copy that replaces it
+    # only when the download succeeds.
+    MOD_COPY="$MODS_DIR/.updating"
+    rm -rf "$MOD_COPY"
+
     MODLIST=()
     for MOD_ID in "${MOD_IDS[@]}"; do
         MOD_DIR="$MODS_DIR/$MOD_ID"
@@ -113,16 +118,30 @@ if [ -n "${MODS}" ]; then
             USABLE=true
         else
             Log MODS "Downloading mod $MOD_ID"
+            # A first download has nothing to protect: it stays in place, so a retry continues it.
+            TARGET="$MOD_DIR"
+            if [ -s "$MOD_DIR/.updated" ]; then
+                TARGET="$MOD_COPY"
+                cp -a "$MOD_DIR" "$TARGET"
+            fi
             # DepotDownloader exits 0 for a Workshop ID it has nothing to download, so a PAK must exist too.
-            if OUT=$(/depotdownloader/DepotDownloader -app 440900 -pubfile "$MOD_ID" -dir "$MOD_DIR" -validate 2>&1) \
-                && [ -n "$(find "$MOD_DIR" -name "*.pak" -print -quit)" ]; then
+            if OUT=$(/depotdownloader/DepotDownloader -app 440900 -pubfile "$MOD_ID" -dir "$TARGET" -validate 2>&1) \
+                && [ -n "$(find "$TARGET" -name "*.pak" -print -quit)" ]; then
+                if [ "$TARGET" != "$MOD_DIR" ]; then
+                    rm -rf "$MOD_DIR"
+                    mv "$TARGET" "$MOD_DIR"
+                fi
+                rm -f "$MOD_DIR/.failed"
                 [ -z "$LATEST" ] || echo "$LATEST" > "$MOD_DIR/.updated"
                 Log OK "Mod $MOD_ID installed"
                 USABLE=true
             else
                 Log ERROR "Mod $MOD_ID download failed: $(grep -aiE 'error|unable|fail' <<< "$OUT" | tail -n 1)"
                 # A copy that was fully installed before is still used; a partial first download is not.
+                rm -rf "$MOD_COPY"
                 if [ -s "$MOD_DIR/.updated" ]; then
+                    # The watchdog does not restart again for this same update.
+                    echo "$LATEST" > "$MOD_DIR/.failed"
                     Log WARN "Mod $MOD_ID: using the copy already installed"
                     USABLE=true
                 else

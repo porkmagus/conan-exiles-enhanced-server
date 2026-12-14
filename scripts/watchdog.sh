@@ -8,8 +8,8 @@ rcon_command() {
   rcon --address "127.0.0.1:${RCON_PORT}" --password "${RCON_PASSWORD}" "$1"
 }
 
-# True if Steam has a newer version of an installed mod. A mod that is not
-# installed (its download failed) is skipped: restarting would not fix it.
+# True if Steam has a newer version of an installed mod. A mod that is not installed, and an
+# update that the last start failed to download, are skipped: restarting would not fix them.
 mods_have_updates() {
   local -a ids
   local id latest installed
@@ -17,7 +17,8 @@ mods_have_updates() {
   [ "${#ids[@]}" -gt 0 ] || return 1
   while read -r id latest; do
     installed=$(cat "$MODS_DIR/$id/.updated" 2>/dev/null)
-    if [ -n "$installed" ] && [ "$latest" != "$installed" ]; then
+    if [ -n "$installed" ] && [ "$latest" != "$installed" ] \
+      && [ "$latest" != "$(cat "$MODS_DIR/$id/.failed" 2>/dev/null)" ]; then
       return 0
     fi
   done < <(get_mod_times "${ids[@]}")

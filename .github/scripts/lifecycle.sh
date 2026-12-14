@@ -119,6 +119,18 @@ EOF
     mods-order-and-failure)
       echo cut > /tmp/dd-333; start MODS=222,333,111
       [ "$(cat "$MODS_DIR/modlist.txt")" = $'*222\\mod222.pak\n*111\\mod111.pak' ] && grep -q 'Mod 333 is left out' <<<"$out" ;;
+    failed-mod-update-keeps-the-good-copy)
+      mkdir -p "$MODS_DIR/111"; echo GOOD > "$MODS_DIR/111/mod111.pak"; echo 1 > "$MODS_DIR/111/.updated"
+      echo cut > /tmp/dd-111; start MODS=111
+      [ "$(cat "$MODS_DIR/111/mod111.pak")" = GOOD ] && [ "$(cat "$MODS_DIR/modlist.txt")" = '*111\mod111.pak' ] || return 1
+      # The watchdog does not restart for the update that just failed...
+      start_stub exits
+      out=$(MODS=111 MOD_UPDATE_RESTART=true RESTART_INTERVAL_HOURS=0 RESTART_WARNING_MINUTES=2 WINE=true watchdog 6); rc=$?
+      [ $rc = 124 ] && alive || return 1
+      # ...but the next start tries it again, and leaves no working copy behind.
+      echo ok > /tmp/dd-111; start MODS=111
+      [ "$(cat "$MODS_DIR/111/mod111.pak")" = "pak 111" ] && [ "$(cat "$MODS_DIR/111/.updated")" = 2 ] \
+        && [ "$(ls -A "$MODS_DIR")" = $'111\nmodlist.txt' ] && [ ! -e "$MODS_DIR/111/.failed" ] ;;
     *) echo "unknown case $case_"; return 2 ;;
   esac
   local ok=$?
@@ -126,7 +138,7 @@ EOF
   return $ok
 }
 
-cases="wine-graceful native-graceful wine-lingers not-found scheduled-restart-when-empty scheduled-restart-lingering no-restart-with-players mod-update-restart no-restart-for-uninstalled-mod no-restart-when-rcon-fails first-install-fails update-fails-offline broken-off-download-is-not-started mods-order-and-failure"
+cases="wine-graceful native-graceful wine-lingers not-found scheduled-restart-when-empty scheduled-restart-lingering no-restart-with-players mod-update-restart no-restart-for-uninstalled-mod no-restart-when-rcon-fails first-install-fails update-fails-offline broken-off-download-is-not-started mods-order-and-failure failed-mod-update-keeps-the-good-copy"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 for c in $cases; do
   { { declare -f inner; echo 'inner "$@"'; } | docker run --rm -i --entrypoint bash "$IMAGE" -s "$c" > "$tmp/$c.out" 2>&1; echo $? > "$tmp/$c.rc"; } &
