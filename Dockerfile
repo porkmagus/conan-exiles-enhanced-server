@@ -94,16 +94,17 @@ ENV HOME=/home/steam \
     RESTART_WARNING_MINUTES=5 \
     RESTART_INTERVAL_HOURS=0
 
-COPY scripts/*.sh /home/steam/server/
+# Root runs these, so they live outside /home/steam, which belongs to the steam user.
+COPY scripts/*.sh /usr/local/lib/conan-server/
 COPY scripts/branding /branding
 
 RUN mkdir -p /home/steam/server-files && \
-    chmod +x /home/steam/server/*.sh
+    chmod +x /usr/local/lib/conan-server/*.sh
 
-WORKDIR /home/steam/server
+WORKDIR /usr/local/lib/conan-server
 
 # Healthy once the server answers a Steam query on QUERY_PORT.
 HEALTHCHECK --start-period=5m \
-            CMD /home/steam/server/healthcheck.sh
+            CMD /usr/local/lib/conan-server/healthcheck.sh
 
-ENTRYPOINT ["/home/steam/server/init.sh"]
+ENTRYPOINT ["/usr/local/lib/conan-server/init.sh"]

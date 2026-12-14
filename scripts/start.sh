@@ -1,6 +1,6 @@
 #!/bin/bash
 # shellcheck source=scripts/functions.sh
-source "/home/steam/server/functions.sh"
+source "/usr/local/lib/conan-server/functions.sh"
 
 SERVER_FILES="/home/steam/server-files"
 
@@ -194,7 +194,7 @@ if [ -n "${SERVER_PASSWORD}" ]; then
     Log WARN "SERVER_PASSWORD is on the command line, and the game prints its command line in this log"
 fi
 
-/home/steam/server/watchdog.sh &
+/usr/local/lib/conan-server/watchdog.sh &
 
 if [ "${WINE}" = "true" ]; then
     export WINEPREFIX=/home/steam/.wine WINEDEBUG=-all WINEDLLOVERRIDES="mscoree,mshtml=" DISPLAY=:99

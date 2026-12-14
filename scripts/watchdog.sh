@@ -1,6 +1,6 @@
 #!/bin/bash
 # shellcheck source=scripts/functions.sh
-source "/home/steam/server/functions.sh"
+source "/usr/local/lib/conan-server/functions.sh"
 
 MODS_DIR="/home/steam/server-files/ConanSandbox/Mods"
 

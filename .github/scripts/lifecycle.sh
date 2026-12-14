@@ -6,7 +6,7 @@ set -u
 IMAGE=${1:?usage: lifecycle.sh IMAGE}
 
 inner() {
-  local case_=$1 out rc t0 t1 S=/home/steam/server
+  local case_=$1 out rc t0 t1 S=/usr/local/lib/conan-server
   # shellcheck source=/dev/null
   source "$S/functions.sh"
   set -m  # background jobs would otherwise start with SIGINT ignored, which a trap cannot undo
@@ -177,7 +177,7 @@ stop_rc=1
 took=-1
 state="unknown"
 if docker run -d --name "$name" -e PUID=1000 -e PGID=1000 -e UPDATE_ON_START=false \
-    -v "$stub/start.sh:/home/steam/server/start.sh:ro" "$IMAGE" > /dev/null 2>&1; then
+    -v "$stub/start.sh:/usr/local/lib/conan-server/start.sh:ro" "$IMAGE" > /dev/null 2>&1; then
   for _ in $(seq 60); do
     if docker logs "$name" 2>&1 | grep -q STUB-DOWNLOAD-STARTED; then started=1; break; fi
     sleep 0.5
@@ -230,7 +230,7 @@ print("STUB-UP")
 while True: time.sleep(1)' ConanSandboxServer-Linux-Shipping
 EOF
 chmod 755 "$stub/start.sh"
-docker run -d --name "$name" -e PUID=1000 -e PGID=1000 -v "$stub/start.sh:/home/steam/server/start.sh:ro" "$IMAGE" > /dev/null
+docker run -d --name "$name" -e PUID=1000 -e PGID=1000 -v "$stub/start.sh:/usr/local/lib/conan-server/start.sh:ro" "$IMAGE" > /dev/null
 for _ in $(seq 60); do if docker logs "$name" 2>&1 | grep -q STUB-UP; then break; fi; sleep 0.5; done
 docker stop -t 60 "$name" > /dev/null 2>&1
 log=$(docker logs "$name" 2>&1); docker rm -f "$name" > /dev/null 2>&1; rm -rf "$stub"
