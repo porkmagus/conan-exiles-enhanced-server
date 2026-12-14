@@ -14,6 +14,9 @@ fi
 
 chown -R steam:steam /home/steam/
 
+# Left by a stop of the previous run, whose PIDs can be in use again.
+rm -rf /tmp/stopping-*
+
 # shellcheck disable=SC2317
 term_handler() {
     if [ -n "$(server_pid)" ]; then
