@@ -10,6 +10,8 @@ LABEL org.opencontainers.image.title="Conan Exiles Enhanced Server" \
 
 ARG WINE=false
 
+ENV LANG=C.UTF-8 LC_ALL=C.UTF-8 PYTHONIOENCODING=utf-8
+
 ENV DEBIAN_FRONTEND=noninteractive
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
