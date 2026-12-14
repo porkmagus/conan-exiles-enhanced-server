@@ -132,6 +132,10 @@ The Wine prefix lives inside the container, not in `server-files`, and is recrea
 - **Download failed:** `[ERROR]` lines from the update step name the failure. A first install that fails exits, and Docker retries it. If an update fails and a server is already installed, the existing files are started and a warning is shown.
 - **`Nothing to start` and the container restarts:** `UPDATE_ON_START=false` was set before anything was installed. Set it to `true`, or point the `server-files` volume at an existing install, then restart.
 
+## What has been verified
+
+`docs/evidence/verification.md` lists which behaviours have an automated test, which were checked by hand and when, and which are still unverified.
+
 ## License and credits
 
 Licensed under the [GNU General Public License v3.0](LICENSE).
