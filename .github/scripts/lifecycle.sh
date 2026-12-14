@@ -14,14 +14,16 @@ inner() {
   local MODS_DIR=/home/steam/server-files/ConanSandbox/Mods
   local SAVED=/home/steam/server-files/ConanSandbox/Saved; mkdir -p "$SAVED/Logs"
   # A stand-in whose command line matches what server_pid looks for.
-  #   exits:  stops on SIGINT or SIGTERM
+  #   exits:  logs a finished save and stops on SIGINT or SIGTERM
+  #   crashes: stops on SIGINT, and its log says nothing about a save
   #   term:   stops on SIGTERM only, as the native server is asked to
   #   lingers: on SIGINT it "saves" then keeps running under another command line (as Wine's
   #            process does after saving), so pgrep can no longer find it; only SIGTERM ends it
   start_stub() {
     case $1 in
-      exits) ( exec -a ConanSandboxServer-Win64-Shipping.exe bash -c 'trap "exit 0" INT TERM; while :; do /bin/sleep 0.2; done' ) & ;;
-      term) ( exec -a ConanSandboxServer-Linux-Shipping bash -c 'trap "" INT; trap "exit 0" TERM; while :; do /bin/sleep 0.2; done' ) & ;;
+      exits) ( exec -a ConanSandboxServer-Win64-Shipping.exe bash -c 'trap "printf \"PreExit Game\nClientLoadingScreenStopped\n\" >> \"$0/Logs/ConanSandbox.log\"; exit 0" INT TERM; while :; do /bin/sleep 0.2; done' "$SAVED" ) & ;;
+      crashes) ( exec -a ConanSandboxServer-Win64-Shipping.exe bash -c 'trap "exit 1" INT; while :; do /bin/sleep 0.2; done' ) & ;;
+      term) ( exec -a ConanSandboxServer-Linux-Shipping bash -c 'trap "" INT; trap "printf \"PreExit Game\nClientLoadingScreenStopped\n\" >> \"$0/Logs/ConanSandbox.log\"; exit 0" TERM; while :; do /bin/sleep 0.2; done' "$SAVED" ) & ;;
       # saves: as the real game, on SIGINT it logs PreExit, pauses ($1 s), writes its database for 3 s, logs its
       #        last line and then hangs. One late write checks that a busy database is waited for.
       #        Each SIGINT is counted.
@@ -60,19 +62,31 @@ EOF
 
   # start.sh with the native layout and a stand-in DepotDownloader, which does what the word in
   # /tmp/dd-server or /tmp/dd-MODID says: ok (the default) installs, offline fails before touching a file,
-  # cut fails part-way and leaves a damaged file at its final path (as 3.4.0 does, which writes in place).
+  # cut fails part-way and leaves a damaged file at its final path (as 3.4.0 does, which writes in place),
+  # moved dies after it moved a file to its staging folder to rewrite it (as 3.4.0 does for a changed file).
   cat > /depotdownloader/DepotDownloader <<'EOF'
 #!/bin/bash
 mod=server
 while [ $# -gt 0 ]; do case $1 in -dir) dir=$2 ;; -pubfile) mod=$2 ;; esac; shift; done
+echo "$mod" >> /tmp/dd-calls
+for i in {1..400}; do echo "Validating file$i"; echo " 50.00% file$i"; done
 mode=$(cat "/tmp/dd-$mod" 2>/dev/null)
 [ "$mode" != offline ] || { echo "Error: no connection"; exit 1; }
 mkdir -p "$dir"; /bin/sleep 0.05
 file="$dir/mod$mod.pak"; [ "$mod" != server ] || file="$dir/ConanSandboxServer.sh"
 [ "$mode" != cut ] || { echo DAMAGED > "$file"; echo "Error: connection lost"; exit 1; }
+[ "$mode" != moved ] || { mkdir -p "$dir/.DepotDownloader/staging"; mv "$dir/lib.so" "$dir/.DepotDownloader/staging/"; exit 137; }
+rm -rf "$dir/.DepotDownloader/staging"
+[ "$mod" != server ] || [ -e "$dir/lib.so" ] || touch "$dir/lib.so"
 if [ "$mod" = server ]; then printf '#!/bin/bash\necho GAME-UP\n' > "$file"; else echo "pak $mod" > "$file"; fi
 EOF
   mkdir /tmp/fakenet; cp "$SHADOW/curl" /tmp/fakenet/
+  # The wait before the next try is in minutes: it is noted instead of slept.
+  printf '#!/bin/bash\ncase $1 in *m) echo "$1" >> /tmp/waits ;; *) exec /bin/sleep "$@" ;; esac\n' > /tmp/fakenet/sleep
+  chmod +x /tmp/fakenet/*
+  # An installed mod $1 with the update time $2, which is older than the stand-in Workshop's.
+  installed_mod() { mkdir -p "$MODS_DIR/$1"; echo GOOD > "$MODS_DIR/$1/mod$1.pak"; echo "$2" > "$MODS_DIR/$1/.updated"; }
+  not_started() { [ $rc != 0 ] && ! grep -q '\[START\]' <<<"$out"; }
   # Output goes to a file: the watchdog start.sh leaves behind would keep a $(...) pipe open.
   start() { env WINE=false PATH="/tmp/fakenet:$PATH" "$@" bash "$S/start.sh" > /tmp/start.log 2>&1; rc=$?; out=$(cat /tmp/start.log); }
 
@@ -103,6 +117,9 @@ EOF
       mkdir() { return 1; }
       WINE=true; start_stub saves; out=$(shutdown_server); rc=$?
       [ $rc = 0 ] && [ "$(cat /tmp/signals)" = INT ] && [ "$(tail -n 1 "$SAVED/game_0.db-wal")" = 7 ] ;;
+    exit-without-a-save-is-reported)
+      WINE=true; start_stub crashes; out=$(shutdown_server)
+      ! alive && grep -q 'WARN.*does not confirm' <<<"$out" && ! grep -q 'OK' <<<"$out" ;;
     not-found)
       out=$(shutdown_server); rc=$?
       [ $rc = 1 ] && grep -q 'not found' <<<"$out" ;;
@@ -145,10 +162,69 @@ EOF
       # The same for an update of a working install.
       echo cut > /tmp/dd-server; start; [ $rc != 0 ] && grep -q 'ERROR.*part-way' <<<"$out" && ! grep -q 'START' <<<"$out" || return 1
       echo ok > /tmp/dd-server; start; [ $rc = 0 ] || return 1
-      echo offline > /tmp/dd-server; start; [ $rc = 0 ] && grep -q GAME-UP <<<"$out" ;;
+      echo offline > /tmp/dd-server; start; [ $rc = 0 ] && grep -q GAME-UP <<<"$out" || return 1
+      # Each failure in a row waits longer; a start that worked begins again at 1 minute.
+      [ "$(tr '\n' ' ' < /tmp/waits)" = "1m 2m 1m " ] ;;
+    broken-off-download-is-not-started-without-updates)
+      start; echo cut > /tmp/dd-server; start; not_started || return 1
+      start UPDATE_ON_START=false; not_started && grep -q 'ERROR.*did not finish' <<<"$out" || return 1
+      echo ok > /tmp/dd-server; start; [ $rc = 0 ] || return 1
+      # A start that was killed before it changed anything leaves a working server.
+      touch /home/steam/server-files/.update-unfinished
+      for _ in 1 2; do start UPDATE_ON_START=false; [ $rc = 0 ] && grep -q GAME-UP <<<"$out" || return 1; done ;;
+    file-left-in-staging-is-noticed)
+      start; echo moved > /tmp/dd-server; start; not_started || return 1
+      echo offline > /tmp/dd-server; start; not_started || return 1
+      echo ok > /tmp/dd-server; start; [ $rc = 0 ] && [ -e /home/steam/server-files/lib.so ] ;;
+    download-log-is-short)
+      start MODS=111; [ $rc = 0 ] && [ "$(wc -l <<<"$out")" -lt 15 ] && ! grep -q Validating <<<"$out" || return 1
+      echo offline > /tmp/dd-server; start; grep -q 'ERROR.*no connection' <<<"$out" ;;
     mods-order-and-failure)
       echo cut > /tmp/dd-333; start MODS=222,333,111
-      [ "$(cat "$MODS_DIR/modlist.txt")" = $'*222\\mod222.pak\n*111\\mod111.pak' ] && grep -q 'Mod 333 is left out' <<<"$out" ;;
+      [ "$(cat "$MODS_DIR/modlist.txt")" = $'*222\\mod222.pak\n*111\\mod111.pak' ] && grep -q 'Left out of modlist.txt: 333' <<<"$out" && grep -q GAME-UP <<<"$out" ;;
+    world-is-not-started-without-a-mod)
+      start MODS=222; touch "$SAVED/game_0.db"; echo cut > /tmp/dd-333
+      start MODS=222,333; not_started && grep -q 'ERROR.*Missing: 333' <<<"$out" || return 1
+      start 'MODS=222;111'; not_started && grep -q 'ERROR.*commas' <<<"$out" || return 1
+      # Taking the mod off the list is the operator's choice.
+      start MODS=222; [ $rc = 0 ] && grep -q GAME-UP <<<"$out" || return 1
+      start MODS=; [ $rc = 0 ] && grep -q GAME-UP <<<"$out" ;;
+    killed-mod-replacement-is-undone)
+      # The start is killed just before its first, then just before its second rename of the mod's folders.
+      for n in 1 2; do
+        rm -rf "${MODS_DIR:?}"/{*,.[!.]*} /tmp/renames; installed_mod 111 1; touch "$SAVED/game_0.db"; echo ok > /tmp/dd-111
+        printf '#!/bin/bash\necho >> /tmp/renames\n[ "$(wc -l < /tmp/renames)" != %s ] || { kill -9 $PPID; exit 1; }\nexec /bin/mv "$@"\n' $n > /tmp/fakenet/mv
+        chmod +x /tmp/fakenet/mv; start MODS=111; rm /tmp/fakenet/mv; [ $rc = 137 ] || return 1
+        echo offline > /tmp/dd-111; start MODS=111
+        [ $rc = 0 ] && [ "$(cat "$MODS_DIR/111/mod111.pak")" = GOOD ] && [ "$(cat "$MODS_DIR/modlist.txt")" = '*111\mod111.pak' ] \
+          && [ "$(ls -A "$MODS_DIR")" = $'111\nmodlist.txt' ] || return 1
+      done
+      # Killed after the new copy was in place: the old one is left over.
+      installed_mod .previous-111 1; echo ok > /tmp/dd-111; start MODS=111
+      [ "$(cat "$MODS_DIR/111/mod111.pak")" = "pak 111" ] && [ "$(ls -A "$MODS_DIR")" = $'111\nmodlist.txt' ] ;;
+    mod-copy-or-replacement-fails)
+      # As on a full disk: cp stops half-way, then mv cannot put the new copy in place.
+      printf '#!/bin/bash\n[ "$1" = -a ] || exec /bin/cp "$@"\nmkdir "$3"; echo HALF > "$3/mod111.pak"; exit 1\n' > /tmp/fakenet/cp
+      printf '#!/bin/bash\n[[ "$2" != */.updating ]] || exit 1\nexec /bin/mv "$@"\n' > /tmp/fakenet/mv
+      chmod +x /tmp/fakenet/*; touch "$SAVED/game_0.db"
+      for tool in cp mv; do
+        installed_mod 111 1; start MODS=111; rm "/tmp/fakenet/$tool"
+        [ $rc = 0 ] && [ "$(cat "$MODS_DIR/111/mod111.pak")" = GOOD ] && [ "$(ls -A "$MODS_DIR")" = $'111\nmodlist.txt' ] \
+          && grep -q 'ERROR.*Mod 111: cannot' <<<"$out" || return 1
+      done ;;
+    unwritable-modlist-is-not-started)
+      start MODS=111; printf '#!/bin/bash\ncase "${@: -1}" in */modlist.txt) exit 1 ;; esac\nexec /bin/mv "$@"\n' > /tmp/fakenet/mv; chmod +x /tmp/fakenet/mv
+      start MODS=111,222; not_started && [ "$(cat "$MODS_DIR/modlist.txt")" = '*111\mod111.pak' ] ;;
+    deleted-pak-is-downloaded-again)
+      start MODS=111; rm "$MODS_DIR/111/mod111.pak"; start MODS=111
+      [ -s "$MODS_DIR/111/mod111.pak" ] && [ "$(cat "$MODS_DIR/modlist.txt")" = '*111\mod111.pak' ] ;;
+    steam-out-of-reach)
+      # Mods installed while Steam gives no update times count as complete...
+      printf '#!/bin/bash\nexit 6\n' > /tmp/fakenet/curl; start MODS=111,222,333; [ $rc = 0 ] || return 1
+      touch "$SAVED/game_0.db"; for m in server 111 222 333; do echo offline > "/tmp/dd-$m"; done; rm /tmp/dd-calls
+      # ...and are used without waiting for each of them in turn.
+      start MODS=111,222,333; [ $rc = 0 ] && grep -q GAME-UP <<<"$out" && [ "$(wc -l < "$MODS_DIR/modlist.txt")" = 3 ] \
+        && [ "$(tr '\n' ' ' < /tmp/dd-calls)" = "server 111 " ] ;;
     failed-mod-update-keeps-the-good-copy)
       mkdir -p "$MODS_DIR/111"; echo GOOD > "$MODS_DIR/111/mod111.pak"; echo 1 > "$MODS_DIR/111/.updated"
       echo cut > /tmp/dd-111; start MODS=111
@@ -182,7 +258,7 @@ EOF
   return $ok
 }
 
-cases="wine-graceful native-graceful wine-lingers stop-ends-once-saved slow-save-is-not-cut-off second-stop-joins-the-first stop-without-a-marker not-found scheduled-restart-when-empty scheduled-restart-lingering no-restart-with-players mod-update-restart no-restart-for-uninstalled-mod no-restart-when-rcon-fails no-restart-on-blank-rcon-reply first-install-fails update-fails-offline broken-off-download-is-not-started mods-order-and-failure failed-mod-update-keeps-the-good-copy watchdog-number-settings unreadable-ini-is-reported"
+cases="wine-graceful native-graceful wine-lingers stop-ends-once-saved slow-save-is-not-cut-off second-stop-joins-the-first stop-without-a-marker not-found scheduled-restart-when-empty scheduled-restart-lingering no-restart-with-players mod-update-restart no-restart-for-uninstalled-mod no-restart-when-rcon-fails no-restart-on-blank-rcon-reply first-install-fails update-fails-offline broken-off-download-is-not-started mods-order-and-failure failed-mod-update-keeps-the-good-copy watchdog-number-settings unreadable-ini-is-reported exit-without-a-save-is-reported broken-off-download-is-not-started-without-updates file-left-in-staging-is-noticed download-log-is-short world-is-not-started-without-a-mod killed-mod-replacement-is-undone mod-copy-or-replacement-fails unwritable-modlist-is-not-started deleted-pak-is-downloaded-again steam-out-of-reach"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 for c in $cases; do
   { { declare -f inner; echo 'inner "$@"'; } | docker run --rm -i --entrypoint bash "$IMAGE" -s "$c" > "$tmp/$c.out" 2>&1; echo $? > "$tmp/$c.rc"; } &
@@ -251,20 +327,29 @@ stub=$(mktemp -d)
 cat > "$stub/start.sh" <<'EOF'
 #!/bin/bash
 exec python3 -uc '
-import os, signal, time
-def on(sig, word): signal.signal(sig, lambda *_: (print(word), os._exit(0)))
+import os, signal, socket
+logs = "/home/steam/server-files/ConanSandbox/Saved/Logs"
+os.makedirs(logs, exist_ok=True)
+def end(word):
+    print(word)
+    if word == "STUB-SAVED": open(logs + "/ConanSandbox.log", "w").write("PreExit Game\nClientLoadingScreenStopped\n")
+    os._exit(0)
+def on(sig, word): signal.signal(sig, lambda *_: end(word))
 wine = os.environ["WINE"] == "true"
 on(signal.SIGINT, "STUB-SAVED" if wine else "STUB-LOST")
 on(signal.SIGTERM, "STUB-LOST" if wine else "STUB-SAVED")
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(("127.0.0.1", 27015))
 print("STUB-UP")
-while True: time.sleep(1)' ConanSandboxServer-Linux-Shipping
+if not wine: print("a game line cut o", end="")  # as the native game writes its log
+while True: s.sendto(b"\xff\xff\xff\xffI\x11stub\0", s.recvfrom(1024)[1])' ConanSandboxServer-Linux-Shipping
 EOF
 chmod 755 "$stub/start.sh"
 docker run -d --name "$name" -e PUID=1000 -e PGID=1000 -v "$stub/start.sh:/usr/local/lib/conan-server/start.sh:ro" "$IMAGE" > /dev/null
-for _ in $(seq 60); do if docker logs "$name" 2>&1 | grep -q STUB-UP; then break; fi; sleep 0.5; done
+for _ in $(seq 60); do if docker logs "$name" 2>&1 | grep -q READY; then break; fi; sleep 0.5; done
 docker stop -t 60 "$name" > /dev/null 2>&1
 log=$(docker logs "$name" 2>&1); docker rm -f "$name" > /dev/null 2>&1; rm -rf "$stub"
-if grep -q STUB-SAVED <<<"$log" && grep -q 'OK.*shutdown gracefully' <<<"$log"; then echo "PASS stop-while-running"
+if grep -q STUB-SAVED <<<"$log" && [ "$(grep -c '^\[READY\]' <<<"$log")" = 1 ] \
+  && grep -q '^\[STOP\]' <<<"$log" && grep -q '^\[ OK \].*shutdown gracefully' <<<"$log"; then echo "PASS stop-while-running"
 else echo "FAIL stop-while-running"; tail -8 <<<"$log" | sed 's/^/    /'; fail=1; fi
 
 # A restarted container keeps /tmp, so the killed Xvfb's lock file is still there. If its PID is in use

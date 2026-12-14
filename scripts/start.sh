@@ -19,33 +19,71 @@ else
     EXEC="$SERVER_FILES/ConanSandboxServer.sh"
 fi
 
-# Marks an update that has not finished. DepotDownloader writes files in place, so any file newer
-# than the mark may be incomplete. Saves and settings are not its files.
+# Ends a start that failed after using the network. Docker restarts a container that ran for over 10 s
+# at once, so this waits first: 1 minute, doubling up to 16 while starts keep failing.
+FAILED_STARTS=/tmp/failed-starts
+retry_later() {
+    local failures minutes
+    failures=$(cat "$FAILED_STARTS" 2>/dev/null)
+    failures=${failures:-0}
+    minutes=$((failures < 4 ? 2 ** failures : 16))
+    echo "$((failures + 1))" > "$FAILED_STARTS"
+    Log INFO "Trying again in $minutes minute(s); restart the container to try now"
+    sleep "${minutes}m"
+    exit 1
+}
+
+world_exists() {
+    compgen -G "$SERVER_FILES/ConanSandbox/Saved/*.db" > /dev/null
+}
+
+# A separator other than a comma would otherwise drop mods from the list without stopping the start.
+if [[ "${MODS}" =~ [^0-9,[:space:]] ]] && world_exists; then
+    Log ERROR "MODS may only hold Workshop IDs and commas. Not starting: this world could lose what its mods added"
+    exit 1
+fi
+
+# Marks an update that has not finished. DepotDownloader writes files in place, so any file newer than
+# the mark may be incomplete, and a file it was replacing may still be in its staging folder. Saves and
+# settings are not its files.
 UPDATE_MARK="$SERVER_FILES/.update-unfinished"
+STAGING="$SERVER_FILES/.DepotDownloader/staging"
 update_touched_files() {
     [ -n "$(find "$SERVER_FILES" -type f -newer "$UPDATE_MARK" -not -path "$SERVER_FILES/.DepotDownloader/*" \
-        -not -path "$SERVER_FILES/ConanSandbox/Saved/*" -print -quit)" ]
+        -not -path "$SERVER_FILES/ConanSandbox/Saved/*" -print -quit)" ] \
+        || [ -n "$(find "$STAGING" -type f -print -quit 2>/dev/null)" ]
 }
 
 if [ "${UPDATE_ON_START:-true}" = "true" ]; then
     # A mark left by an earlier unfinished update stays, with its time.
-    [ -e "$UPDATE_MARK" ] || touch "$UPDATE_MARK"
+    if [ ! -e "$UPDATE_MARK" ] && ! touch "$UPDATE_MARK"; then
+        Log ERROR "Cannot write to server-files, so the server cannot be updated safely"
+        exit 1
+    fi
     if install; then
-        rm -f "$UPDATE_MARK"
-        Log OK "Server files are up to date"
+        rm -rf "$UPDATE_MARK" "$STAGING"
+        Log OK "Server files are up to date ($SECONDS s, $(awk '/^Total downloaded/ { mb = $3 / 1000000 } END { printf "%d", mb }' "$DOWNLOAD_LOG") MB downloaded)"
     elif update_touched_files; then
         Log ERROR "Server download failed part-way, so the server files are incomplete; not starting them"
-        Log INFO "Docker restarts this container, and the download continues where it stopped."
-        exit 1
+        Log INFO "The next try continues the download where it stopped."
+        retry_later
     elif [ -f "$EXEC" ]; then
         rm -f "$UPDATE_MARK"
         Log WARN "Server update failed; starting the files already installed"
     else
         Log ERROR "Server download failed and no server is installed"
-        exit 1
+        retry_later
     fi
 else
     Log WARN "UPDATE_ON_START is set to false, skipping server update"
+    if [ -e "$UPDATE_MARK" ]; then
+        if update_touched_files; then
+            Log ERROR "The last server download did not finish, so the server files are incomplete; not starting them"
+            Log INFO "Set UPDATE_ON_START=true until a start has finished the download."
+            exit 1
+        fi
+        rm -f "$UPDATE_MARK"
+    fi
 fi
 
 STEAM_APP_ID=440900
@@ -83,10 +121,52 @@ if [ -n "${ADMIN_PASSWORD}" ]; then
     set_ini_value "$CONFIG_DIR/ServerSettings.ini" "ServerSettings" "AdminPassword" "${ADMIN_PASSWORD}"
 fi
 
+has_pak() {
+    [ -n "$(find "$1" -name "*.pak" -size +0 -print -quit 2>/dev/null)" ]
+}
+
+# Downloads mod $1, whose Workshop update time is $2 (empty if unknown). DepotDownloader patches files in
+# place, so an installed mod is updated in a copy, which replaces it only when complete. A first download
+# has nothing to protect: it stays in place, so a retry continues it. A mod with an .updated file is complete.
+MOD_COPY="$MODS_DIR/.updating"
+download_mod() {
+    local dir="$MODS_DIR/$1" old="$MODS_DIR/.previous-$1" target
+    target="$dir"
+    if [ -s "$dir/.updated" ]; then
+        target="$MOD_COPY"
+        rm -rf "$target"
+        cp -a "$dir" "$target" || { Log ERROR "Mod $1: cannot make a copy to update"; return 1; }
+    fi
+    depot_download MODS "Mod $1" -app 440900 -pubfile "$1" -dir "$target" -validate || return 1
+    # DepotDownloader exits 0 for a Workshop ID it has nothing to download.
+    has_pak "$target" || { Log ERROR "Mod $1: Steam has no PAK file for this Workshop ID"; return 1; }
+    # On disk before it counts as complete: a power cut must not leave empty files behind the mark.
+    sync -f "$target"
+    rm -f "$target/.failed"
+    if [ -n "$2" ] || [ ! -s "$target/.updated" ]; then
+        echo "${2:-unknown}" > "$target/.updated" || return 1
+    fi
+    [ "$target" != "$dir" ] || return 0
+    if mv -T "$dir" "$old" && mv -T "$target" "$dir"; then
+        rm -rf "$old"
+        return 0
+    fi
+    Log ERROR "Mod $1: cannot replace the installed copy"
+    [ -d "$dir" ] || mv -T "$old" "$dir"
+    return 1
+}
+
 if [ -n "${MODS}" ]; then
     mkdir -p "$MODS_DIR"
     mapfile -t MOD_IDS < <(mod_ids warn)
     Log MODS "Checking ${#MOD_IDS[@]} mod(s)"
+
+    # A start that was killed while it replaced a mod left the old copy under this name.
+    for OLD in "$MODS_DIR"/.previous-*; do
+        [ -d "$OLD" ] || continue
+        MOD_DIR="$MODS_DIR/${OLD##*/.previous-}"
+        if [ -d "$MOD_DIR" ]; then rm -rf "$OLD"; else mv -T "$OLD" "$MOD_DIR"; fi
+    done
 
     # Steam's update time for every mod, from one request.
     declare -A MOD_LATEST
@@ -97,59 +177,54 @@ if [ -n "${MODS}" ]; then
         [ "${#MOD_LATEST[@]}" -gt 0 ] || Log WARN "Could not read the Workshop update times; mods will be validated"
     fi
 
-    # DepotDownloader patches files in place, so an installed mod is updated in a copy that replaces it
-    # only when the download succeeds.
-    MOD_COPY="$MODS_DIR/.updating"
-    rm -rf "$MOD_COPY"
-
     MODLIST=()
+    MISSING=()
+    UNCHANGED=0 UPDATED=0 KEPT=0 STEAM_DOWN=false
     for MOD_ID in "${MOD_IDS[@]}"; do
         MOD_DIR="$MODS_DIR/$MOD_ID"
         LATEST="${MOD_LATEST[$MOD_ID]:-}"
-        USABLE=false
-        if [ -n "$LATEST" ] && [ "$LATEST" = "$(cat "$MOD_DIR/.updated" 2>/dev/null)" ]; then
-            Log MODS "Mod $MOD_ID is up to date"
-            USABLE=true
+        if [ -n "$LATEST" ] && [ "$LATEST" = "$(cat "$MOD_DIR/.updated" 2>/dev/null)" ] && has_pak "$MOD_DIR"; then
+            UNCHANGED=$((UNCHANGED + 1))
+        elif [ "$STEAM_DOWN" = true ] && [ -s "$MOD_DIR/.updated" ] && has_pak "$MOD_DIR"; then
+            KEPT=$((KEPT + 1))
+        elif Log MODS "Downloading mod $MOD_ID" && download_mod "$MOD_ID" "$LATEST"; then
+            UPDATED=$((UPDATED + 1))
         else
-            Log MODS "Downloading mod $MOD_ID"
-            # A first download has nothing to protect: it stays in place, so a retry continues it.
-            TARGET="$MOD_DIR"
-            if [ -s "$MOD_DIR/.updated" ]; then
-                TARGET="$MOD_COPY"
-                cp -a "$MOD_DIR" "$TARGET"
-            fi
-            # DepotDownloader exits 0 for a Workshop ID it has nothing to download, so a PAK must exist too.
-            if OUT=$(/depotdownloader/DepotDownloader -app 440900 -pubfile "$MOD_ID" -dir "$TARGET" -validate 2>&1) \
-                && [ -n "$(find "$TARGET" -name "*.pak" -print -quit)" ]; then
-                if [ "$TARGET" != "$MOD_DIR" ]; then
-                    rm -rf "$MOD_DIR"
-                    mv "$TARGET" "$MOD_DIR"
-                fi
-                rm -f "$MOD_DIR/.failed"
-                [ -z "$LATEST" ] || echo "$LATEST" > "$MOD_DIR/.updated"
-                Log OK "Mod $MOD_ID installed"
-                USABLE=true
+            rm -rf "$MOD_COPY"
+            # No update times and a failed download: Steam is out of reach, and each further try takes a minute.
+            [ "${#MOD_LATEST[@]}" -gt 0 ] || STEAM_DOWN=true
+            # A copy that was fully installed before is still used; a partial first download is not.
+            if [ -s "$MOD_DIR/.updated" ] && has_pak "$MOD_DIR"; then
+                # The watchdog does not restart again for this same update.
+                echo "$LATEST" > "$MOD_DIR/.failed"
+                Log WARN "Mod $MOD_ID: using the copy already installed"
+                KEPT=$((KEPT + 1))
             else
-                Log ERROR "Mod $MOD_ID download failed: $(grep -aiE 'error|unable|fail' <<< "$OUT" | tail -n 1)"
-                # A copy that was fully installed before is still used; a partial first download is not.
-                rm -rf "$MOD_COPY"
-                if [ -s "$MOD_DIR/.updated" ]; then
-                    # The watchdog does not restart again for this same update.
-                    echo "$LATEST" > "$MOD_DIR/.failed"
-                    Log WARN "Mod $MOD_ID: using the copy already installed"
-                    USABLE=true
-                else
-                    Log WARN "Mod $MOD_ID is left out of modlist.txt"
-                fi
+                MISSING+=("$MOD_ID")
+                continue
             fi
         fi
-        if [ "$USABLE" = true ]; then
-            while IFS= read -r PAK_FILE; do
-                MODLIST+=("*${MOD_ID}\\${PAK_FILE}")
-            done < <(find "$MOD_DIR" -name "*.pak" -printf '%f\n' | sort)
-        fi
+        while IFS= read -r PAK_FILE; do
+            MODLIST+=("*${MOD_ID}\\${PAK_FILE}")
+        done < <(find "$MOD_DIR" -name "*.pak" -printf '%f\n' | sort)
     done
-    { [ "${#MODLIST[@]}" -eq 0 ] || printf '%s\n' "${MODLIST[@]}"; } > "$MODS_DIR/modlist.txt"
+    SUMMARY="$((${#MOD_IDS[@]} - ${#MISSING[@]}))/${#MOD_IDS[@]} mod(s) ready: $UNCHANGED unchanged, $UPDATED downloaded, $KEPT kept at the installed version"
+    if [ "${#MISSING[@]}" -eq 0 ]; then
+        Log OK "$SUMMARY"
+    elif world_exists; then
+        Log ERROR "$SUMMARY. Missing: ${MISSING[*]}"
+        Log ERROR "Not starting: without a mod, this world could lose what that mod added to it"
+        Log INFO "To play without a missing mod, remove its ID from MODS."
+        retry_later
+    else
+        Log WARN "$SUMMARY. Left out of modlist.txt: ${MISSING[*]}"
+    fi
+    # A list cut short by a full disk would load the world without its mods.
+    if ! { [ "${#MODLIST[@]}" -eq 0 ] || printf '%s\n' "${MODLIST[@]}"; } > "$MODS_DIR/.modlist.new" \
+        || ! mv -f "$MODS_DIR/.modlist.new" "$MODS_DIR/modlist.txt"; then
+        Log ERROR "Cannot write modlist.txt; not starting without the mods"
+        retry_later
+    fi
 else
     # MODS is the list the server loads, so an empty MODS means no mods. A list
     # left by an earlier run would keep those mods loaded, so it is removed.
@@ -163,6 +238,7 @@ if [ ! -f "$EXEC" ]; then
     if [ "${UPDATE_ON_START:-true}" = "true" ]; then
         Log ERROR "Server files are incomplete: $EXEC is missing after the update."
         Log INFO "If server-files was installed by the other image variant, use that variant instead, or an empty folder."
+        retry_later
     else
         Log ERROR "Nothing to start: UPDATE_ON_START=false skips the download and no server is installed."
         Log INFO "Set UPDATE_ON_START=true for the first start. Docker restarts this container until it can start."
@@ -187,6 +263,7 @@ if [ -n "${SERVER_PASSWORD}" ]; then
     Log WARN "SERVER_PASSWORD is on the command line, which the game writes to its log"
 fi
 
+rm -f "$FAILED_STARTS"
 /usr/local/lib/conan-server/watchdog.sh &
 
 if [ "${WINE}" = "true" ]; then

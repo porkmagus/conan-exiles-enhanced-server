@@ -63,35 +63,52 @@ grep -q "Conan Exiles Enhanced Dedicated Server" <<< "$banner"
 if [ "$VARIANT" = "wine" ]; then grep -q " · wine-" <<< "$banner"; else grep -q " · native Linux" <<< "$banner"; fi
 if grep -q "$(printf '\033')" <<< "$banner"; then echo "escape bytes in a non-TTY banner" >&2; exit 1; fi
 
-echo "== A2S healthcheck: answers only when something replies on the query port"
-# Contract: healthcheck.sh sends one A2S_INFO request to 127.0.0.1:$QUERY_PORT and
-# succeeds if ANY UDP reply arrives; it does not parse the reply. The stub below
-# therefore sends a plausible A2S_INFO reply, but the assertion is about a reply
-# arriving, not about A2S protocol validity or the server browser.
+echo "== A2S healthcheck: healthy only when a Steam server info reply arrives"
+# The stand-in answers the first query with each reply given, in turn, and a challenge has to be repeated.
+# This proves the reply is one, not that a player can join or that the server browser lists it.
 run 'set -e
      export QUERY_PORT=27099
-     if /usr/local/lib/conan-server/healthcheck.sh; then echo "healthy with nothing listening" >&2; exit 1; fi
-     cat > /tmp/a2s.py <<PY
-import socket
+     check=/usr/local/lib/conan-server/healthcheck.sh
+     if $check 2>/dev/null; then echo "healthy with nothing listening" >&2; exit 1; fi
+     cat > /tmp/a2s.py <<"PY"
+import socket, sys
 sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 sock.bind(("127.0.0.1", 27099))
-data, peer = sock.recvfrom(1024)
-sock.sendto(b"\xff\xff\xff\xffI\x11cee-smoke-stub\x00", peer)
+print("up", flush=True)
+query = b"\xff\xff\xff\xffTSource Engine Query\0"
+def expect(data):
+    got, peer = sock.recvfrom(1024)
+    if got != data: sys.exit(f"unexpected query {got}")
+    return peer
+info = b"\xff\xff\xff\xffI\x11cee-smoke-stub\x00"
+challenge = b"\n\x00\xff\x01"
+sock.sendto(info, expect(query))
+sock.sendto(b"\xff\xff\xff\xffA" + challenge, expect(query))
+sock.sendto(info, expect(query + challenge))
+for reply in b"\xff", b"hello", b"\xff\xff\xff\xffD\x00": sock.sendto(reply, expect(query))
+expect(query)  # no reply
 PY
-     python3 /tmp/a2s.py &
-     ok=0
-     for _ in $(seq 20); do
-       if /usr/local/lib/conan-server/healthcheck.sh; then ok=1; break; fi
-       sleep 0.3
+     python3 /tmp/a2s.py > /tmp/a2s.out & stub=$!
+     until grep -q up /tmp/a2s.out; do sleep 0.1; done
+     $check; $check
+     for bad in one-byte text wrong-type no-reply; do
+       if $check 2>/dev/null; then echo "healthy after a bad reply: $bad" >&2; exit 1; fi
      done
-     [ "$ok" = 1 ]'
+     wait $stub'
 
 echo "== Mod list parsing and Workshop reply mapping (no network)"
 run 'set -e
      . /usr/local/lib/conan-server/functions.sh
      test "$(MODS="1, 2,,abc,1,../x,3" mod_ids quiet | tr "\n" " ")" = "1 2 3 "
      curl() { echo "{\"response\":{\"publishedfiledetails\":[{\"publishedfileid\":\"111\",\"result\":1,\"children\":[{\"publishedfileid\":\"999\",\"sortorder\":1}],\"time_updated\":1700000001},{\"publishedfileid\":\"222\",\"result\":9},{\"publishedfileid\":\"333\",\"result\":1,\"time_updated\":1700000003}]}}"; }
-     test "$(get_mod_times 111 222 333 | tr "\n" ";")" = "111 1700000001;333 1700000003;"'
+     test "$(get_mod_times 111 222 333 | tr "\n" ";")" = "111 1700000001;333 1700000003;"
+     # Fields in another order must not give a mod the time of another one.
+     curl() { echo "{\"response\":{\"publishedfiledetails\":[{\"publishedfileid\":\"222\",\"result\":9},{\"time_updated\":5,\"result\":1,\"publishedfileid\":\"333\"}]}}"; }
+     test "$(get_mod_times 222 333)" = "333 5"
+     for reply in "" "<html>busy</html>" "{\"response\":{}}"; do
+       curl() { echo "$reply"; }
+       if get_mod_times 111; then echo "a broken Workshop reply was accepted: $reply" >&2; exit 1; fi
+     done'
 
 echo "== Entrypoint: PUID/PGID remap, ownership, config kept, missing server is reported"
 parent=$(mktemp -d)
@@ -126,6 +143,10 @@ grep -qE "^AdminPassword *= *adm$" "$dir/ConanSandbox/Saved/Config/$cfg/ServerSe
 test "$(cat "$conf"/{Linux,Windows}Server/{Engine,Input}.ini | sort -u)" = new
 test ! -e "$dir/ConanSandbox/Mods/modlist.txt"
 test "$(docker run --rm -v "$dir:/d" --entrypoint stat "$IMAGE" -c %u:%g /d/steam_appid.txt)" = 1234:2345
+# A start leaves files that already have the right owner alone (chown would change their ctime).
+before=$(stat -c %z "$dir/ConanSandbox/Mods")
+docker run --rm -e PUID=1234 -e PGID=2345 -e UPDATE_ON_START=false -v "$dir:/home/steam/server-files" "$IMAGE" > /dev/null 2>&1 || true
+test "$(stat -c %z "$dir/ConanSandbox/Mods")" = "$before"
 docker run --rm -v "$parent:/p" --entrypoint rm "$IMAGE" -rf /p/server-files
 rmdir "$parent"
 
