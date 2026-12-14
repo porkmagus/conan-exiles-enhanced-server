@@ -184,7 +184,7 @@ ARGS=(
 
 if [ -n "${SERVER_PASSWORD}" ]; then
     ARGS+=("-ServerPassword=${SERVER_PASSWORD}")
-    Log WARN "SERVER_PASSWORD is on the command line, and the game prints its command line in this log"
+    Log WARN "SERVER_PASSWORD is on the command line, which the game writes to its log"
 fi
 
 /usr/local/lib/conan-server/watchdog.sh &

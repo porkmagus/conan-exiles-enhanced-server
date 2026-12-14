@@ -93,6 +93,40 @@ Findings:
 - No human client joined; the readiness claims above are A2S and RCON, not a
   player session.
 
+## Real game, 2026-12-14, second run (both variants)
+
+The image built from commit `18dbc9e` or `035b3ee` (which differ only in how the
+watchdog reads `listplayers`) ran the real server on server2, one server at a time,
+in a disposable folder. No human client joined.
+
+| Check | Result |
+|---|---|
+| First install, Wine | a 75 s network cut in the middle was ridden out by DepotDownloader; A2S reply 186 s after the network came back |
+| DepotDownloader killed during a first install | `[ERROR] Server download failed part-way…`, exit, restarted by Docker, download started again. The same folder without network gave the same error and was not started. Before this change, on an emulated amd64 host, a network cut in the same phase started a 186 MB exe holding 27 MB of data |
+| Installed server, no network | after 57 s `[WARN] Server update failed; starting the files already installed`, then `[START]` |
+| Restart of the same Wine container | Xvfb running, A2S reply after 61 s |
+| Mod update (Workshop `3722388367`, its `.updated` stamp set back by hand) | watchdog broadcast one warning over RCON, restarted, the mod folder was replaced by the updated copy, no further restart |
+| Scheduled restart | `RESTART_INTERVAL_HOURS=02` with the elapsed time preset to 2 h, nobody online: restarted |
+| `rcon listplayers` with nobody online | one header line starting with `Idx`, both variants |
+| Native server on the folder the Wine server had used | started, A2S reply after 112 s including its own download |
+| `no-new-privileges` and the capability list in the README | both variants started, answered A2S and RCON, and stopped |
+| `SERVER_NAME` with `ü` and `ë`, Wine | unchanged in the A2S reply |
+| Database, checked after five of the stops | `PRAGMA integrity_check` returned `ok` each time |
+
+For the two watchdog rows the image's own `watchdog.sh` was started by a wrapper that
+waits for the query port, presets `SECONDS` and shortens the 600 s poll to 5 s.
+
+What a stop looks like, traced once on Wine: the world database was last written 3 s
+after the SIGINT and the game logged `PreExit Game`, then the process stayed, with its
+command line intact, until the SIGTERM at 30 s. The native server also logged `PreExit
+Game` within 1 s and stayed until the SIGTERM. So the `[WARN] … forcing shutdown` line
+is normal on both. The game logs `CTRL-C TO FORCE QUIT` after the first SIGINT: a second
+one, sent 1.2 s later, ended the Wine process within 2 s, and the database was intact.
+
+`ServerPassword` in `ServerSettings.ini` does not replace `SERVER_PASSWORD`: with only
+the ini key set the A2S reply said "no password", with the command-line option it said
+"password".
+
 ## Checked by hand, once
 
 | Check | Result | Date |
@@ -112,7 +146,9 @@ Findings:
 | The upstream control rendered in the same viewer | same reason; the previous comparison covered the stream, not the rendered view |
 | A real Steam server update | needs a server on an older build to update from, which is not available once the current build is installed |
 | The native image appearing in the in-game server browser | direct connection works; the browser listing is a documented limitation of the native build |
-| A player joining the real server | the real-game run above verified readiness over A2S and RCON only; no client joined |
+| A player joining the real server | the real-game runs above verified readiness over A2S and RCON only; no client joined |
+| A real mod update that fails part-way | tested with a stand-in DepotDownloader only; the real mod update above succeeded |
+| `docker stop` while the watchdog is already stopping the server | it would send a second SIGINT, which the game takes as "force quit". One forced quit 1.2 s after the first SIGINT left the database intact; whether an earlier one can lose the last save is unknown |
 | Logo provenance beyond the commit that added it | `scripts/hamcult.png` was named and committed by the repository owner; the upstream repository contains no images at all, only a plain-text `branding` banner, so nothing in that file was copied from upstream |
 
 ## Known behaviour, not a defect
@@ -126,8 +162,9 @@ Findings:
 - The healthcheck sends one A2S_INFO request and succeeds when any reply arrives;
   it does not parse the reply. It answers "is something on the query port", not
   "is the A2S protocol correct".
-- `SERVER_PASSWORD` is on the game's command line and the game prints its own
-  command line in its startup log. The container warns at startup; the warning is
+- `SERVER_PASSWORD` is on the game's command line, and the game writes that line to
+  `ConanSandbox/Saved/Logs/ConanSandbox.log`. The native server also prints it in the
+  container log; the Wine server does not. The container warns at startup; the warning is
   mitigation, not protection, and logs shared in public should be redacted.
 - `org.opencontainers.image.created` is set by CI when it builds the image. A
   local `docker build` still inherits the `ubuntu:26.04` base's value.
