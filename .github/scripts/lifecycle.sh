@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Stop and restart logic, tested in seconds with stand-in "servers": no game, no network.
 # Runs the image's real functions.sh, start.sh and watchdog.sh. Usage: lifecycle.sh IMAGE
-# Each case runs in its own container, all in parallel (the slowest case waits out the 30 s stop timeout).
+# Each case runs in its own container, all in parallel (the slowest case is a save that takes longer than 30 s).
 set -u
 IMAGE=${1:?usage: lifecycle.sh IMAGE}
 
@@ -22,14 +22,14 @@ inner() {
     case $1 in
       exits) ( exec -a ConanSandboxServer-Win64-Shipping.exe bash -c 'trap "exit 0" INT TERM; while :; do /bin/sleep 0.2; done' ) & ;;
       term) ( exec -a ConanSandboxServer-Linux-Shipping bash -c 'trap "" INT; trap "exit 0" TERM; while :; do /bin/sleep 0.2; done' ) & ;;
-      # saves: as the real game, on SIGINT it logs PreExit, pauses, writes its database for 3 s, logs its
+      # saves: as the real game, on SIGINT it logs PreExit, pauses ($1 s), writes its database for 3 s, logs its
       #        last line and then hangs. One late write checks that a busy database is waited for.
       #        Each SIGINT is counted.
       saves) ( exec -a ConanSandboxServer-Win64-Shipping.exe bash -c 'trap "echo INT >> /tmp/signals; stop=1" INT
         while [ -z "$stop" ]; do /bin/sleep 0.2; done; echo "LogInit: Display: PreExit Game." >> "$0/Logs/ConanSandbox.log"
-        /bin/sleep 3; for i in 1 2 3 4 5 6; do /bin/sleep 0.5; echo $i >> "$0/game_0.db-wal"; done
+        /bin/sleep "$1"; for i in 1 2 3 4 5 6; do /bin/sleep 0.5; echo $i >> "$0/game_0.db-wal"; done
         echo "BattlEyeLogging: BattlEyeClient: ClientLoadingScreenStopped" >> "$0/Logs/ConanSandbox.log"
-        /bin/sleep 1.5; echo 7 >> "$0/game_0.db-wal"; while :; do /bin/sleep 0.2; done' "$SAVED" ) & ;;
+        /bin/sleep 1.5; echo 7 >> "$0/game_0.db-wal"; while :; do /bin/sleep 0.2; done' "$SAVED" "${2:-3}" ) & ;;
       lingers) ( exec -a ConanSandboxServer-Win64-Shipping.exe bash -c 'trap "exec /bin/sleep 600" INT; trap "exit 0" TERM; while :; do /bin/sleep 0.2; done' ) & ;;
     esac
     STUB=$!; /bin/sleep 0.5
@@ -85,13 +85,17 @@ EOF
     wine-lingers)
       # The finished log of the previous run does not mean that this one has saved.
       printf '%s\n' 'LogInit: Display: PreExit Game.' 'BattlEyeClient: ClientLoadingScreenStopped' > "$SAVED/Logs/ConanSandbox.log"
+      sleep() { /bin/sleep 0.1; }  # the 150 s wait in about 15 s
       WINE=true; start_stub lingers; t0=$SECONDS; out=$(shutdown_server); rc=$?; t1=$SECONDS
       # Saved, outlived the wait, was ended by SIGTERM despite pgrep no longer seeing it.
-      [ $rc = 1 ] && ! alive && grep -q 'forcing shutdown' <<<"$out" && [ $((t1 - t0)) -ge 29 ] ;;
+      [ $rc = 1 ] && ! alive && grep -q 'forcing shutdown' <<<"$out" && [ $((t1 - t0)) -ge 14 ] ;;
     stop-ends-once-saved)
       WINE=true; start_stub saves; t0=$SECONDS; out=$(shutdown_server); rc=$?; t1=$SECONDS
       [ $rc = 0 ] && ! alive && grep -q 'OK.*shutdown gracefully' <<<"$out" && [ "$(tail -n 1 "$SAVED/game_0.db-wal")" = 7 ] \
         && [ $((t1 - t0)) -ge 5 ] && [ $((t1 - t0)) -le 20 ] ;;
+    slow-save-is-not-cut-off)
+      WINE=true; start_stub saves 32; out=$(shutdown_server); rc=$?
+      [ $rc = 0 ] && ! alive && [ "$(tail -n 1 "$SAVED/game_0.db-wal")" = 7 ] ;;
     second-stop-joins-the-first)
       WINE=true; start_stub saves; shutdown_server > /tmp/first & /bin/sleep 1; out=$(shutdown_server; cat /tmp/first); rc=$?
       ! alive && [ "$(cat /tmp/signals)" = INT ] && [ "$(tail -n 1 "$SAVED/game_0.db-wal")" = 7 ] ;;
@@ -178,7 +182,7 @@ EOF
   return $ok
 }
 
-cases="wine-graceful native-graceful wine-lingers stop-ends-once-saved second-stop-joins-the-first stop-without-a-marker not-found scheduled-restart-when-empty scheduled-restart-lingering no-restart-with-players mod-update-restart no-restart-for-uninstalled-mod no-restart-when-rcon-fails no-restart-on-blank-rcon-reply first-install-fails update-fails-offline broken-off-download-is-not-started mods-order-and-failure failed-mod-update-keeps-the-good-copy watchdog-number-settings unreadable-ini-is-reported"
+cases="wine-graceful native-graceful wine-lingers stop-ends-once-saved slow-save-is-not-cut-off second-stop-joins-the-first stop-without-a-marker not-found scheduled-restart-when-empty scheduled-restart-lingering no-restart-with-players mod-update-restart no-restart-for-uninstalled-mod no-restart-when-rcon-fails no-restart-on-blank-rcon-reply first-install-fails update-fails-offline broken-off-download-is-not-started mods-order-and-failure failed-mod-update-keeps-the-good-copy watchdog-number-settings unreadable-ini-is-reported"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 for c in $cases; do
   { { declare -f inner; echo 'inner "$@"'; } | docker run --rm -i --entrypoint bash "$IMAGE" -s "$c" > "$tmp/$c.out" 2>&1; echo $? > "$tmp/$c.rc"; } &
