@@ -3,75 +3,118 @@ HamCult server image README template. Copy to README.md, replace every {{PLACEHO
 delete what does not apply. Keep it short and true: every claim must be something the
 image actually does. Rules that apply to every HamCult server image:
   - One deployment file: the root docker-compose.yml, with .env.example and `env_file: .env`.
-  - The Compose block below is a verbatim copy of docker-compose.yml (CI diffs them).
+  - The Compose block below is a verbatim copy of docker-compose.yml (CI diffs them). Its fence
+    lines stay unindented, with a blank line on each side, and it is the only `yaml` fence.
   - No `platform:` key; state the architecture in prose. No badges, ads or hosting links.
-  - Logo: use the owner-supplied file in the repository (scripts/hamcult.png), centred.
+  - Art: copy assets/readme/ and scripts/hamcult.png. hero.webp and divider.svg name no game, so they
+    fit every image. The divider is used twice, with an empty alt text.
+  - Plain English headings. The README covers deploying; the reference goes in docs/:
+      docs/installation.md     requirements, images, environment file rules, first start, ports, Arcane
+      docs/configuration.md    every variable with its default, mods, files the container rewrites
+      docs/operations.md       data and backups, updates, restarts, health, logs, hardening
+      docs/troubleshooting.md  one heading per symptom, then cause and fix; sharing logs
+      docs/evidence/verification.md  what is tested, checked by hand or unverified
+    Each page starts with links to the README and the other pages. State each fact in full once
+    and link to it from elsewhere.
 -->
 <p align="center">
-  <img src="scripts/hamcult.png" alt="HamCult" width="480">
+  <a href="https://hamcult.com"><img src="assets/readme/hero.webp" alt="HamCult: a pig wizard stirring a glowing cauldron beside the HamCult name in gothic lettering" width="1000"></a>
 </p>
 
 <h1 align="center">{{GAME}} Dedicated Server</h1>
 
-<p align="center">{{ONE_SENTENCE_DESCRIPTION}}<br><a href="https://hamcult.com">hamcult.com</a></p>
+<p align="center">{{ONE_SENTENCE_DESCRIPTION}}</p>
 
-## Images
+<p align="center">
+  <strong><a href="#quick-start">Quick start</a></strong> ·
+  <a href="#server-images">Server images</a> ·
+  <a href="docs/configuration.md">Configuration</a> ·
+  <a href="#documentation">Docs</a> ·
+  <a href="https://github.com/porkmagus/{{REPO}}/pkgs/container/{{IMAGE}}">Package</a> ·
+  <a href="https://hamcult.com">hamcult.com</a>
+</p>
 
-All images are Linux `{{ARCH}}` containers. {{ARCH_NOTE}}
-
-| Tag | Server |
-|-----|--------|
-| `ghcr.io/porkmagus/{{IMAGE}}:{{TAG}}` | {{WHAT_IT_RUNS}} |
-
-{{KNOWN_LIMITATIONS_AS_A_BLOCKQUOTE_OR_DELETE}}
-
-## Prerequisites
-
-- {{HOST_REQUIREMENTS}}
-- {{PORTS_TO_FORWARD}}
+<p align="center"><picture><img src="assets/readme/divider.svg" alt="" width="900"></picture></p>
 
 ## Quick start
 
-1. Put `docker-compose.yml` and `.env.example` in a folder and copy `.env.example` to `.env`.
-2. Edit `.env`.
-3. `docker compose up -d`, then `docker compose logs -f`.
+**You need** {{HOST_REQUIREMENTS}}. Forward {{PORTS_TO_FORWARD}} to it.
+
+**1. Get the two files**, [`docker-compose.yml`](docker-compose.yml) and [`.env.example`](.env.example), and copy the second to `.env`:
+
+```sh
+mkdir {{FOLDER}} && cd {{FOLDER}}
+curl -fsSLO https://raw.githubusercontent.com/porkmagus/{{REPO}}/main/docker-compose.yml
+curl -fsSLO https://raw.githubusercontent.com/porkmagus/{{REPO}}/main/.env.example
+cp -n .env.example .env
+```
+
+**2. Edit `.env`.** Set at least these, and keep the other lines:
+
+```dotenv
+{{VARIABLES_TO_SET_WITH_PLACEHOLDER_VALUES}}
+```
+
+Keep the single quotes if a value contains `$` or `#`.
+
+**3. Start it** and follow the log:
+
+```sh
+docker compose up -d
+docker compose logs -f
+```
+
+> [!IMPORTANT]
+> {{WHAT_THE_FIRST_START_DOES_AND_NEEDS}}
+
+### Arcane
+
+1. Create a project and paste the Compose file below as its Compose file.
+2. Paste the contents of [`.env.example`](.env.example) as its environment file and set the same values as above.
+3. Deploy. The project takes its name, `{{PROJECT_NAME}}`, from the Compose file.
+
+Arcane must run with the same user and group ID as `PUID`/`PGID` (default `1000`) to edit the server's files. [More about Arcane](docs/installation.md#arcane).
+
+<details>
+<summary><strong>Show docker-compose.yml to copy</strong></summary>
 
 ```yaml
 {{PASTE docker-compose.yml VERBATIM}}
 ```
 
-**Arcane:** create a project named `{{PROJECT_NAME}}`, paste the Compose file and the contents of `.env`. Nothing else is needed. Arcane must run as the same UID/GID as `PUID`/`PGID`.
+</details>
 
-**`.env` rules** (Compose's rules, also used by Arcane): spaces and commas need no quotes; wrap a value in single quotes if it contains `$` or `#`.
+## Server images
 
-## Environment variables
+| Tag | Runs | Choose it when |
+|-----|------|----------------|
+| `:{{TAG}}` | {{WHAT_IT_RUNS}} | {{WHEN_TO_CHOOSE_IT_AND_KNOWN_LIMITATIONS}} |
 
-| Variable | Default | Info |
-|----------|---------|------|
-| `PUID` / `PGID` | `1000` | Owner of the files in the mounted folder. |
-| {{VARIABLE}} | {{DEFAULT}} | {{WHAT_IT_DOES}} |
+{{ARCHITECTURE_NOTE}} To switch, change the tag on the `image:` line of the Compose file. [Image details](docs/installation.md#images).
 
-## Ports
+## Configuration
 
-| Port | Protocol | Purpose | Published as |
-|------|----------|---------|--------------|
-| {{PORT}} | {{PROTO}} | {{PURPOSE}} | {{all interfaces / 127.0.0.1 only}} |
+Change `.env`, then run `docker compose up -d` again, or redeploy in Arcane.
 
-## Persistence
+- **{{COMMON_TASK}}:** {{VARIABLE_AND_WHAT_TO_KNOW}}
+- **Everything else:** see [all variables](docs/configuration.md#environment-variables).
 
-{{WHAT_IS_MOUNTED_AND_WHAT_LIVES_IN_IT}} {{FILES_THE_CONTAINER_REWRITES_ON_START}}
+{{WHAT_IS_MOUNTED_AND_WHAT_LIVES_IN_IT}} Stop the server before you back it up or edit its config files.
 
-## Updates, mods and restarts
+> [!WARNING]
+> {{SECURITY_NOTE_SUCH_AS_RCON_EXPOSURE_OR_PASSWORDS_IN_LOGS}}
 
-{{HOW_UPDATES_MODS_AND_RESTARTS_WORK_AND_WHICH_VARIABLES_CONTROL_THEM}}
+## Documentation
 
-## Logs
+| Page | Covers |
+|------|--------|
+| [Installation](docs/installation.md) | Requirements, images, ports, Arcane, first start |
+| [Configuration](docs/configuration.md) | {{CONFIGURATION_TOPICS}} |
+| [Operations](docs/operations.md) | Backups, updates, restarts, logs, hardening |
+| [Troubleshooting](docs/troubleshooting.md) | {{TROUBLESHOOTING_TOPICS}} |
+| [Verification](docs/evidence/verification.md) | What is tested, checked by hand or unverified |
 
-{{LABELS_USED}} Colour is used only on an interactive terminal, and `NO_COLOR` turns it off.
-
-## Troubleshooting
-
-- **{{SYMPTOM}}:** {{CAUSE_AND_FIX}}
+<p align="center"><picture><img src="assets/readme/divider.svg" alt="" width="900"></picture></p>
 
 ## License and credits
 
