@@ -24,7 +24,7 @@ jobs:
   lint:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Shell syntax (each file) and ShellCheck
         run: |
           for f in scripts/*.sh .github/scripts/*.sh; do bash -n "$f"; done
@@ -58,7 +58,7 @@ jobs:
             tags: latest wine
             description: Conan Exiles Enhanced dedicated server, Windows build under WineHQ stable on Linux amd64
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-buildx-action@v3
       - name: Build date and week
         id: now
