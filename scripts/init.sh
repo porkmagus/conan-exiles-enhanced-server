@@ -5,35 +5,29 @@ source "/home/steam/server/functions.sh"
 Banner
 Log INIT "Setting file permissions"
 
-if [ -z "${PUID}" ] || [ -z "${PGID}" ]; then
-    Log ERROR "PUID and PGID not set. Please set these in the environment variables."
+if ! [[ "${PUID}" =~ ^[0-9]+$ && "${PGID}" =~ ^[0-9]+$ ]]; then
+    Log ERROR "PUID and PGID must be set to numbers. Please set these in the environment variables."
     exit 1
-else
-    usermod -o -u "${PUID}" steam
-    groupmod -o -g "${PGID}" steam
 fi
+[ "$(id -u steam)" = "${PUID}" ] || usermod -o -u "${PUID}" steam || exit 1
+[ "$(id -g steam)" = "${PGID}" ] || groupmod -o -g "${PGID}" steam || exit 1
 
 chown -R steam:steam /home/steam/
 
-if [ "${UPDATE_ON_START:-true}" = "true" ]; then
-    install
-else
-    Log WARN "UPDATE_ON_START is set to false, skipping server update"
-fi
-
-chown -R steam:steam /home/steam/server-files
-
 # shellcheck disable=SC2317
 term_handler() {
-    if ! shutdown_server; then
-        kill -SIGTERM "$(pgrep -f "ConanSandboxServer-(Linux|Win64)-Shipping")"
+    if [ -n "$(server_pid)" ]; then
+        stop_server
+    else
+        # Still downloading or preparing: stop the start script.
+        kill -SIGTERM "$killpid"
     fi
-    tail --pid="$killpid" -f 2>/dev/null
+    wait "$killpid"
 }
 
 trap 'term_handler' SIGTERM
 
-# Start the server as steam user
+# The start script runs as steam: it updates the server, then becomes the server.
 su steam -c /home/steam/server/start.sh &
 
 killpid="$!"

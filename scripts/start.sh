@@ -6,8 +6,6 @@ SERVER_FILES="/home/steam/server-files"
 
 cd "$SERVER_FILES" || exit
 
-Log START "Starting Conan Exiles Enhanced Dedicated Server"
-
 PORT="${PORT:-7777}"
 QUERY_PORT="${QUERY_PORT:-27015}"
 RCON_PORT="${RCON_PORT:-25575}"
@@ -20,15 +18,36 @@ ADMIN_PASSWORD="${ADMIN_PASSWORD:-}"
 MODS="${MODS:-}"
 MAP="${MAP:-/Game/Maps/ConanSandbox/ConanSandbox}"
 
+if [ "${WINE}" = "true" ]; then
+    EXEC="$SERVER_FILES/ConanSandbox/Binaries/Win64/ConanSandboxServer-Win64-Shipping.exe"
+else
+    EXEC="$SERVER_FILES/ConanSandboxServer.sh"
+fi
+
+if [ "${UPDATE_ON_START:-true}" = "true" ]; then
+    if install; then
+        Log OK "Server files are up to date"
+    elif [ -f "$EXEC" ]; then
+        Log WARN "Server update failed; starting the files already installed"
+    else
+        Log ERROR "Server download failed and no server is installed"
+        exit 1
+    fi
+else
+    Log WARN "UPDATE_ON_START is set to false, skipping server update"
+fi
+
 STEAM_APP_ID=440900
 export SteamAppId="$STEAM_APP_ID"
 export SteamGameId="$STEAM_APP_ID"
 echo "$STEAM_APP_ID" > "$SERVER_FILES/steam_appid.txt"
-mkdir -p "$SERVER_FILES/ConanSandbox/Binaries/Linux"
-echo "$STEAM_APP_ID" > "$SERVER_FILES/ConanSandbox/Binaries/Linux/steam_appid.txt"
 
-mkdir -p /home/steam/.steam/sdk64
-ln -sf "$SERVER_FILES/linux64/steamclient.so" /home/steam/.steam/sdk64/steamclient.so
+if [ "${WINE}" != "true" ]; then
+    mkdir -p "$SERVER_FILES/ConanSandbox/Binaries/Linux"
+    echo "$STEAM_APP_ID" > "$SERVER_FILES/ConanSandbox/Binaries/Linux/steam_appid.txt"
+    mkdir -p /home/steam/.steam/sdk64
+    ln -sf "$SERVER_FILES/linux64/steamclient.so" /home/steam/.steam/sdk64/steamclient.so
+fi
 
 LINUX_CONFIG="$SERVER_FILES/ConanSandbox/Saved/Config/LinuxServer"
 WINDOWS_CONFIG="$SERVER_FILES/ConanSandbox/Saved/Config/WindowsServer"
@@ -54,32 +73,54 @@ if [ -n "${ADMIN_PASSWORD}" ]; then
 fi
 
 if [ -n "${MODS}" ]; then
-    Log MODS "Installing mods"
     MODS_DIR="$SERVER_FILES/ConanSandbox/Mods"
     mkdir -p "$MODS_DIR"
-    : > "$MODS_DIR/modlist.txt"
-    IFS=',' read -ra MOD_IDS <<< "${MODS}"
+    mapfile -t MOD_IDS < <(mod_ids warn)
+    Log MODS "Checking ${#MOD_IDS[@]} mod(s)"
+
+    # Steam's update time for every mod, from one request.
+    declare -A MOD_LATEST
+    if [ "${#MOD_IDS[@]}" -gt 0 ]; then
+        while read -r MOD_ID MOD_TIME; do
+            MOD_LATEST[$MOD_ID]="$MOD_TIME"
+        done < <(get_mod_times "${MOD_IDS[@]}")
+        [ "${#MOD_LATEST[@]}" -gt 0 ] || Log WARN "Could not read the Workshop update times; mods will be validated"
+    fi
+
+    MODLIST=()
     for MOD_ID in "${MOD_IDS[@]}"; do
-        MOD_ID="${MOD_ID// /}"
-        UPDATED=$(get_mod_time_updated "$MOD_ID")
-        if [ -n "$UPDATED" ] && [ "$UPDATED" = "$(cat "$MODS_DIR/$MOD_ID/.updated" 2>/dev/null)" ]; then
+        MOD_DIR="$MODS_DIR/$MOD_ID"
+        LATEST="${MOD_LATEST[$MOD_ID]:-}"
+        USABLE=false
+        if [ -n "$LATEST" ] && [ "$LATEST" = "$(cat "$MOD_DIR/.updated" 2>/dev/null)" ]; then
             Log MODS "Mod $MOD_ID is up to date"
+            USABLE=true
         else
             Log MODS "Downloading mod $MOD_ID"
-            /depotdownloader/DepotDownloader -app 440900 -pubfile "$MOD_ID" -dir "$MODS_DIR/$MOD_ID" -validate > /dev/null 2>&1 \
-                && echo "$UPDATED" > "$MODS_DIR/$MOD_ID/.updated" \
-                && Log MODS "Mod $MOD_ID installed"
+            # DepotDownloader exits 0 for a Workshop ID it has nothing to download, so a PAK must exist too.
+            if OUT=$(/depotdownloader/DepotDownloader -app 440900 -pubfile "$MOD_ID" -dir "$MOD_DIR" -validate 2>&1) \
+                && [ -n "$(find "$MOD_DIR" -name "*.pak" -print -quit)" ]; then
+                [ -z "$LATEST" ] || echo "$LATEST" > "$MOD_DIR/.updated"
+                Log OK "Mod $MOD_ID installed"
+                USABLE=true
+            else
+                Log ERROR "Mod $MOD_ID download failed: $(grep -aiE 'error|unable|fail' <<< "$OUT" | tail -n 1)"
+                # A copy that was fully installed before is still used; a partial first download is not.
+                if [ -s "$MOD_DIR/.updated" ]; then
+                    Log WARN "Mod $MOD_ID: using the copy already installed"
+                    USABLE=true
+                else
+                    Log WARN "Mod $MOD_ID is left out of modlist.txt"
+                fi
+            fi
         fi
-        find "$MODS_DIR/$MOD_ID" -name "*.pak" | while IFS= read -r PAK_FILE; do
-            echo "*${MOD_ID}\\$(basename "$PAK_FILE")" >> "$MODS_DIR/modlist.txt"
-        done
+        if [ "$USABLE" = true ]; then
+            while IFS= read -r PAK_FILE; do
+                MODLIST+=("*${MOD_ID}\\${PAK_FILE}")
+            done < <(find "$MOD_DIR" -name "*.pak" -printf '%f\n' | sort)
+        fi
     done
-fi
-
-if [ "${WINE}" = "true" ]; then
-    EXEC="$SERVER_FILES/ConanSandbox/Binaries/Win64/ConanSandboxServer-Win64-Shipping.exe"
-else
-    EXEC="$SERVER_FILES/ConanSandboxServer.sh"
+    { [ "${#MODLIST[@]}" -eq 0 ] || printf '%s\n' "${MODLIST[@]}"; } > "$MODS_DIR/modlist.txt"
 fi
 
 if [ ! -f "$EXEC" ]; then

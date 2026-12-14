@@ -52,39 +52,66 @@ set_ini_value() {
   crudini --set "$1" "$2" "$3" "$4"
 }
 
-install() {
-  Log UPDATE "Installing Conan Exiles Enhanced Dedicated Server"
+# PID of the game (oldest match), or nothing if it is not running.
+server_pid() {
+  pgrep -o -f "ConanSandboxServer-(Linux|Win64)-Shipping"
+}
 
+# Downloads or updates the server files. Returns DepotDownloader's status.
+install() {
   local os="linux"
   if [ "${WINE}" = "true" ]; then
     os="windows"
   fi
-
+  Log UPDATE "Checking for server updates (Steam app 443030, $os)"
   /depotdownloader/DepotDownloader \
     -app 443030 \
     -os "$os" \
     -cellid 0 \
     -dir /home/steam/server-files \
     -validate
-
-  Log OK "Server install complete"
 }
 
-get_mod_time_updated() {
-  curl -s -d "itemcount=1&publishedfileids[0]=$1" \
+# Prints the Workshop IDs in MODS, in order, one per line. Entries that are not
+# a number, and repeated IDs, are dropped (with a warning when $1 is "warn").
+mod_ids() {
+  local id seen=" "
+  local -a entries
+  IFS=',' read -ra entries <<< "${MODS}"
+  for id in "${entries[@]}"; do
+    id="${id//[[:space:]]/}"
+    [ -n "$id" ] || continue
+    if [[ "$id" =~ ^[0-9]+$ && "$seen" != *" $id "* ]]; then
+      seen+="$id "
+      echo "$id"
+    elif [ -n "$1" ]; then
+      Log WARN "Ignoring MODS entry '$id' (not a Workshop ID, or listed twice)" >&2
+    fi
+  done
+}
+
+# One Workshop request for all IDs given. Prints "ID TIME_UPDATED" per mod, in
+# request order; an ID Steam does not know is left out. Fails if Steam is unreachable.
+get_mod_times() {
+  local i=0 body="itemcount=$#" id
+  for id in "$@"; do
+    body+="&publishedfileids[$i]=$id"
+    i=$((i + 1))
+  done
+  curl -fsS --max-time 30 -d "$body" \
     https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/ \
-    | grep -o '"time_updated":[0-9]*' | cut -d: -f2
+    | grep -oE '"publishedfileid":"[0-9]+","result"|"time_updated":[0-9]+' \
+    | awk -F'[^0-9]+' '/publishedfileid/ { id = $2; next } id { print id, $2; id = "" }'
 }
 
 # Attempt to shutdown the server gracefully
 # Returns 0 if it is shutdown
 # Returns 1 if it is not able to be shutdown
 shutdown_server() {
-  local return_val=0
+  local return_val=0 pid
   Log STOP "Attempting graceful server shutdown"
 
-  local pid
-  pid=$(pgrep -f "ConanSandboxServer-(Linux|Win64)-Shipping")
+  pid=$(server_pid)
 
   if [ -n "$pid" ]; then
     # Under Wine, SIGTERM ends the Windows server at once without saving;
@@ -113,4 +140,10 @@ shutdown_server() {
   fi
 
   return "$return_val"
+}
+
+# Stops the game so that it saves; ends it with SIGTERM if it outlives the wait.
+stop_server() {
+  local pid
+  shutdown_server || { pid=$(server_pid) && kill -SIGTERM "$pid"; }
 }
