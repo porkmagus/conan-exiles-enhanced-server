@@ -256,7 +256,7 @@ EOF
   docker run -d --name "$name" -e PUID=1000 -e PGID=1000 -v "$stub/wine:/usr/bin/wine:ro" \
     -v "$stub/DepotDownloader:/depotdownloader/DepotDownloader:ro" "$IMAGE" > /dev/null
   ups() { for _ in $(seq 60); do if [ "$(docker logs "$name" 2>&1 | grep -c STUB-UP)" = "$1" ]; then break; fi; sleep 0.5; done; }
-  ups 1; docker exec -u steam "$name" bash -c 'printf "%10d\n" 1 > /tmp/.X99-lock'
+  ups 1; docker exec -u steam "$name" bash -c 'rm -f /tmp/.X99-lock; printf "%10d\n" 1 > /tmp/.X99-lock'
   docker restart -t 1 "$name" > /dev/null; ups 2
   log=$(docker logs "$name" 2>&1); docker rm -f "$name" > /dev/null 2>&1; rm -rf "$stub"
   if [ "$(grep -cE 'STUB-UP xvfb=[0-9]+$' <<<"$log")" = 2 ]; then echo "PASS xvfb-after-restart"
