@@ -1,7 +1,7 @@
 ---
 services:
   conan-exiles-enhanced:
-    image: indifferentbroccoli/conan-exiles-enhanced-server-docker
+    image: ghcr.io/porkmagus/conan-exiles-enhanced-server:latest
     platform: linux/amd64
     restart: unless-stopped
     container_name: conan-exiles-enhanced

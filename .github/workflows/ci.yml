@@ -1,0 +1,143 @@
+name: CI
+
+# Pull requests: lint, build and smoke-test both images, rehearse publishing
+# into a throwaway local registry. Nothing is written to GHCR.
+# Pushes to main: the same, then publish the tested images to GHCR (disabled
+# until the branding PR enables the publish job).
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  IMAGE: ghcr.io/porkmagus/conan-exiles-enhanced-server
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Shell syntax and ShellCheck
+        run: |
+          bash -n scripts/*.sh .github/scripts/*.sh
+          shellcheck --severity=warning scripts/*.sh .github/scripts/*.sh
+      - name: Compose files render
+        run: |
+          cp .env.example .env
+          docker compose -f docker-compose.yml config --quiet
+          docker compose -f examples/arcane/compose.yaml config --quiet
+          rm .env
+
+  build:
+    needs: lint
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        include:
+          - variant: native
+            wine: "false"
+            tag: latest
+          - variant: wine
+            wine: "true"
+            tag: wine
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          build-args: WINE=${{ matrix.wine }}
+          tags: ${{ env.IMAGE }}:${{ matrix.tag }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          load: true
+          push: false
+      - name: Smoke test
+        run: .github/scripts/smoke.sh "$IMAGE:${{ matrix.tag }}" ${{ matrix.variant }}
+      - name: Save the tested image
+        run: docker save "$IMAGE:${{ matrix.tag }}" | gzip -1 > image-${{ matrix.variant }}.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image-${{ matrix.variant }}
+          path: image-${{ matrix.variant }}.tar.gz
+          compression-level: 0
+          retention-days: 1
+
+  # Exercises the publish steps on every run, against a local registry only.
+  publish-rehearsal:
+    needs: build
+    runs-on: ubuntu-24.04
+    services:
+      registry:
+        image: registry:2
+        ports:
+          - 5000:5000
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: image-*
+          merge-multiple: true
+      - name: Push the tested images to the local registry
+        run: |
+          gunzip -c image-native.tar.gz | docker load
+          gunzip -c image-wine.tar.gz | docker load
+          for tag in latest wine; do
+            docker tag "$IMAGE:$tag" "localhost:5000/rehearsal:$tag"
+            docker push --quiet "localhost:5000/rehearsal:$tag"
+            digest=$(docker image inspect "localhost:5000/rehearsal:$tag" --format '{{index .RepoDigests 0}}')
+            revision=$(docker image inspect "$IMAGE:$tag" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')
+            test "$revision" = "$GITHUB_SHA"
+            echo "rehearsal $tag $digest revision=$revision" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+
+  publish:
+    needs: [build, publish-rehearsal]
+    # Enabled by the branding PR: replace `false` with
+    # github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: false
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: publish-ghcr
+      cancel-in-progress: false
+    steps:
+      - name: Skip if main has moved on
+        id: current
+        run: |
+          head=$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}" refs/heads/main | cut -f1)
+          if [ "$head" = "$GITHUB_SHA" ]; then echo "publish=true" >> "$GITHUB_OUTPUT"
+          else echo "main is at $head, not $GITHUB_SHA: a newer run publishes" | tee -a "$GITHUB_STEP_SUMMARY"; fi
+      - uses: actions/download-artifact@v4
+        if: steps.current.outputs.publish == 'true'
+        with:
+          pattern: image-*
+          merge-multiple: true
+      - uses: docker/login-action@v3
+        if: steps.current.outputs.publish == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push the tested images
+        if: steps.current.outputs.publish == 'true'
+        run: |
+          gunzip -c image-native.tar.gz | docker load
+          gunzip -c image-wine.tar.gz | docker load
+          for tag in latest wine; do
+            docker push --quiet "$IMAGE:$tag"
+            digest=$(docker image inspect "$IMAGE:$tag" --format '{{index .RepoDigests 0}}')
+            echo "published $IMAGE:$tag $digest from $GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+          done

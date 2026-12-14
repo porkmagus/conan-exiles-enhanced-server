@@ -1,58 +1,74 @@
 # BUILD THE SERVER IMAGE
-FROM --platform=linux/amd64 debian:bookworm-slim
+FROM --platform=linux/amd64 ubuntu:26.04
 
 ARG WINE=false
 
 ENV DEBIAN_FRONTEND=noninteractive
+
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     ca-certificates \
     unzip \
     procps \
-    libicu-dev \
-    libssl3 \
-    libcurl4 \
     gettext-base \
     crudini \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
-# Install .NET 8 runtime (required for DepotDownloader)
-RUN curl -sL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh && \
-    chmod +x /tmp/dotnet-install.sh && \
-    /tmp/dotnet-install.sh --channel 8.0 --runtime dotnet --install-dir /usr/share/dotnet && \
-    ln -s /usr/share/dotnet/dotnet /usr/bin/dotnet && \
-    rm /tmp/dotnet-install.sh
-
+# WineHQ stable for Ubuntu 26.04 (resolute). These packages are amd64-only WoW64
+# builds that run 64- and 32-bit Windows code, so no i386 architecture is added.
+# The pin is exact: an unavailable version fails the build instead of falling back.
+ARG WINE_VERSION=11.0.0.0~resolute-1
+ARG WINEHQ_KEY_FINGERPRINT=D43F640145369C51D786DDEA76F1A20FF987672F
 RUN if [ "$WINE" = "true" ]; then \
-    dpkg --add-architecture i386 && \
+    case "$WINE_VERSION" in *rc*|*staging*|*devel*) echo "WINE_VERSION must be a stable release" >&2; exit 1 ;; esac && \
     apt-get update && apt-get install -y --no-install-recommends gnupg xvfb && \
-    curl -fsSL https://dl.winehq.org/wine-builds/winehq.key | gpg --dearmor -o /usr/share/keyrings/winehq-archive.key && \
-    echo "deb [arch=amd64,i386 signed-by=/usr/share/keyrings/winehq-archive.key] https://dl.winehq.org/wine-builds/debian/ bookworm main" \
-        > /etc/apt/sources.list.d/winehq.list && \
-    apt-get update && apt-get install -y --install-recommends winehq-stable && \
+    curl -fsSL --proto '=https' https://dl.winehq.org/wine-builds/winehq.key -o /tmp/winehq.key && \
+    primaries="$(gpg --batch --show-keys --with-colons /tmp/winehq.key \
+        | awk -F: '$1 == "pub" { want = 1; next } $1 == "fpr" && want { print $10; want = 0 }')" && \
+    if [ "$primaries" != "$WINEHQ_KEY_FINGERPRINT" ]; then \
+        echo "WineHQ key fingerprint mismatch: expected $WINEHQ_KEY_FINGERPRINT, got: $primaries" >&2; exit 1; \
+    fi && \
+    mkdir -p /etc/apt/keyrings && \
+    gpg --batch --dearmor -o /etc/apt/keyrings/winehq-archive.key /tmp/winehq.key && \
+    rm /tmp/winehq.key && \
+    printf '%s\n' 'Types: deb' 'URIs: https://dl.winehq.org/wine-builds/ubuntu' 'Suites: resolute' \
+        'Components: main' 'Architectures: amd64' 'Signed-By: /etc/apt/keyrings/winehq-archive.key' \
+        > /etc/apt/sources.list.d/winehq.sources && \
+    apt-get update --error-on=any && \
+    apt-get install -y --no-install-recommends "wine-stable=$WINE_VERSION" "winehq-stable=$WINE_VERSION" && \
+    test "$(dpkg-query -W -f='${Version}' winehq-stable)" = "$WINE_VERSION" && \
+    test -z "$(dpkg --print-foreign-architectures)" && \
     apt-get clean && rm -rf /var/lib/apt/lists/* && \
     mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix; \
     fi
 
-# Download rcon-cli
+# Download rcon-cli (SHA-256 matches the MD5 published in upstream checksum.txt)
 ARG RCON_CLI_VERSION=0.10.3
-RUN curl -sL \
-    "https://github.com/gorcon/rcon-cli/releases/download/v${RCON_CLI_VERSION}/rcon-${RCON_CLI_VERSION}-amd64_linux.tar.gz" \
-    | tar -xz --strip-components=1 -C /usr/local/bin "rcon-${RCON_CLI_VERSION}-amd64_linux/rcon"
+ARG RCON_CLI_SHA256=6962a641ebf9a5957bd0cda1b8acf3e34a23686ae709f6c6a14ac3898521a5cc
+RUN curl -fsSL -o /tmp/rcon.tar.gz \
+    "https://github.com/gorcon/rcon-cli/releases/download/v${RCON_CLI_VERSION}/rcon-${RCON_CLI_VERSION}-amd64_linux.tar.gz" && \
+    echo "${RCON_CLI_SHA256}  /tmp/rcon.tar.gz" | sha256sum --check --strict && \
+    tar -xzf /tmp/rcon.tar.gz --strip-components=1 -C /usr/local/bin "rcon-${RCON_CLI_VERSION}-amd64_linux/rcon" && \
+    rm /tmp/rcon.tar.gz
 
-# Download DepotDownloader
+# Download DepotDownloader. The linux-x64 release is a self-contained .NET
+# single-file program, so no .NET runtime is installed.
 ARG DEPOT_DOWNLOADER_VERSION=3.4.0
-RUN curl -sL \
+ARG DEPOT_DOWNLOADER_SHA256=a999dec66b4850fc961bd50366696d23c2d0fad7b18790e6a5647b2f19097a53
+RUN curl -fsSL \
     "https://github.com/SteamRE/DepotDownloader/releases/download/DepotDownloader_${DEPOT_DOWNLOADER_VERSION}/DepotDownloader-linux-x64.zip" \
     -o /tmp/dd.zip && \
+    echo "${DEPOT_DOWNLOADER_SHA256}  /tmp/dd.zip" | sha256sum --check --strict && \
     mkdir -p /depotdownloader && \
     unzip /tmp/dd.zip -d /depotdownloader && \
     chmod +x /depotdownloader/DepotDownloader && \
     rm /tmp/dd.zip
 
-RUN useradd -m -s /bin/bash steam
+# Ubuntu images ship an "ubuntu" user with UID/GID 1000; remove it so steam gets 1000
+RUN userdel --remove ubuntu && useradd -m -s /bin/bash steam
 
 ENV HOME=/home/steam \
     WINE=${WINE} \
