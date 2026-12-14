@@ -1,4 +1,3 @@
----
 services:
   conan-exiles-enhanced:
     image: ghcr.io/porkmagus/conan-exiles-enhanced-server:latest
