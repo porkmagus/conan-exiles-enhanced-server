@@ -23,6 +23,17 @@ docker compose start
 
 Keep a copy of `.env` too: it holds your passwords and mod list. The game files and mods are downloaded again when they are missing. To keep the exact versions you run now, archive all of `server-files` instead; that takes several GB and a few minutes.
 
+To restore, move the current folder aside first, so that its newer database files do not mix with the restored ones:
+
+```sh
+docker compose stop
+mv server-files/ConanSandbox/Saved server-files/ConanSandbox/Saved.old
+tar -xzf ../conan-backup.tar.gz
+docker compose start
+```
+
+On a new host, put `docker-compose.yml`, `.env` and the unpacked backup in one folder and run `docker compose up -d`. The game downloads again around the restored world.
+
 The Wine prefix lives inside the container, not in `server-files`, and is recreated when the container is recreated.
 
 ## Server updates
