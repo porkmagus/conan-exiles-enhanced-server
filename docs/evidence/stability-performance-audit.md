@@ -312,7 +312,7 @@ V's pairs compared two local builds. Raw: `wine20-pairs.csv`, `wine20-local-pair
 The wrapper is small and already avoids the waste this audit looked for: no recursive `chown` writes, no
 repeated downloads, one Workshop request per start and per 10 minutes, a healthcheck costing 0.07 % of one
 CPU, no growth in processes, files, threads or wrapper memory over 75 minutes. Time and memory go to the
-engine, to `-validate` (approved) and to Steam. Runtime change: 6 lines in `init.sh` and `functions.sh`; no
+engine, to `-validate` (approved) and to Steam. Runtime change: 8 lines added and 4 removed in `init.sh` and `functions.sh`, comments included; no
 dependency, setting, Compose, port or privilege change; one sentence in `docs/operations.md`.
 
 ### Limits
