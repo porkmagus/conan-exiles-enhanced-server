@@ -27,7 +27,7 @@ a rendering of real output, not a terminal screenshot.
 
 The asset is still printed whole and byte for byte, which the smoke test checks. Its colour on a terminal
 changes from amber to pink. The approved banner is the asset, and its bytes do not change. The recolour
-still changes how the banner looks on a terminal, so it needs the owner's approval (see the gate).
+still changes how the banner looks on a terminal. The owner approved it on 2026-12-15 (see the gate).
 
 ## Lifecycle coverage
 
@@ -97,9 +97,9 @@ Terminals and viewers:
 
 | Item | Disposition |
 |---|---|
-| IV palette and banner colour | implemented, verification pending: needs the owner's visual approval on the review page |
-| IV lifecycle presentation | implemented, verification pending: needs the owner's visual approval |
+| IV palette and banner colour | verified complete: owner approved after the review page, 2026-12-15 ("I APPROVE.") |
+| IV lifecycle presentation | verified complete: owner approved, 2026-12-15 |
 | IV real before and after captures | verified complete: seven scenarios, plain and two terminal kinds |
 | Arcane live viewer | verification pending (owner's Arcane) |
 | Startup summary | rejected with evidence (would repeat the result lines) |
-| `docs/templates/startup-banner.md` | updated to the new palette in this branch; it takes effect only with the owner's approval |
+| `docs/templates/startup-banner.md` | updated to the approved palette in this branch |
