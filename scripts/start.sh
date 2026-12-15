@@ -81,7 +81,7 @@ backup_world() {
     local -a files dbs
     name="world-$(date -u +%Y%m%d-%H%M%S).tar.gz"
     new="$BACKUPS/.new"
-    Log INFO "The game or its mods changed; backing up the world first"
+    Log BACKUP "The game or its mods changed; backing up the world first"
     # Nothing has the database open here, so its files can be copied, with the write-ahead log that holds its
     # latest changes (the game leaves it behind also when it stops cleanly). The game's own copies are left out.
     mapfile -t dbs < <(find "$SAVED" -maxdepth 1 -name '*.db' -not -name '*_backup_*')
@@ -121,7 +121,7 @@ for path in sys.argv[1:]:
         && sync -f "$new" && mv "$new" "$BACKUPS/$name" && sync -f "$BACKUPS/$name"; then
         rm -f "$BACKUP_DUE"
         find "$BACKUPS" -maxdepth 1 -name 'world-*.tar.gz' | sort -r | tail -n +4 | while IFS= read -r OLD; do rm -f "$OLD"; done
-        Log OK "World backed up to server-files/backups/$name ($((size / 1000000)) MB, $((SECONDS - begin)) s)"
+        Log OK "World backed up · server-files/backups/$name · $((size / 1000000)) MB · $((SECONDS - begin)) s"
     else
         rm -f "$new"
         Log ERROR "The world could not be backed up; not starting with the changed game or mods"
@@ -160,7 +160,8 @@ if [ "${UPDATE_ON_START:-true}" = "true" ]; then
         BYTES=$(awk '/^Total downloaded/ { n = $3 } END { printf "%.0f", n }' "$DOWNLOAD_LOG")
         if [ "$BYTES" -gt 0 ] || [ "$RESUMED" = true ]; then need_backup; fi
         rm -rf "$UPDATE_MARK" "$STAGING"
-        Log OK "Server files are up to date ($SECONDS s, $((BYTES / 1000000)) MB downloaded)"
+        if [ "$BYTES" -gt 0 ]; then DOWNLOADED="$((BYTES / 1000000)) MB downloaded"; else DOWNLOADED="nothing to download"; fi
+        Log OK "Server files up to date · $DOWNLOADED · $SECONDS s"
     elif update_touched_files; then
         Log ERROR "Server download failed part-way, so the server files are incomplete; not starting them"
         Log INFO "The next try continues the download where it stopped."
@@ -242,6 +243,17 @@ mod_complete() {
     fi
 }
 
+# Why the mod in MOD_DIR is downloaded, for the log; LATEST is its Workshop update time.
+download_reason() {
+    local installed
+    installed=$(cat "$MOD_DIR/.updated" 2>/dev/null)
+    if [ -z "$installed" ]; then echo "new"
+    elif [ -z "$LATEST" ]; then echo "Steam gave no update time, so its files are checked"
+    elif [ "$LATEST" != "$installed" ]; then echo "updated on Steam"
+    else echo "files missing or changed"
+    fi
+}
+
 # Downloads mod $1, whose Workshop update time is $2 (empty if unknown). DepotDownloader patches files in
 # place, so an installed mod is updated in a copy, which replaces it only when complete. A first download
 # has nothing to protect: it stays in place, so a retry continues it. A mod with an .updated file is complete.
@@ -277,7 +289,8 @@ download_mod() {
 if [ -n "${MODS}" ]; then
     mkdir -p "$MODS_DIR"
     mapfile -t MOD_IDS < <(mod_ids warn)
-    Log MODS "Checking ${#MOD_IDS[@]} mod(s)"
+    MODS_BEGIN=$SECONDS
+    Log MODS "Checking $(plural "${#MOD_IDS[@]}" mod)"
 
     # A start that was killed while it replaced a mod left the old copy under this name.
     for OLD in "$MODS_DIR"/.previous-*; do
@@ -305,7 +318,7 @@ if [ -n "${MODS}" ]; then
             UNCHANGED=$((UNCHANGED + 1))
         elif [ "$STEAM_DOWN" = true ] && mod_complete "$MOD_DIR"; then
             KEPT=$((KEPT + 1))
-        elif Log MODS "Downloading mod $MOD_ID" && download_mod "$MOD_ID" "$LATEST"; then
+        elif Log MODS "Downloading mod $MOD_ID ($(download_reason))" && download_mod "$MOD_ID" "$LATEST"; then
             UPDATED=$((UPDATED + 1))
         else
             rm -rf "$MOD_COPY"
@@ -326,16 +339,20 @@ if [ -n "${MODS}" ]; then
             MODLIST+=("*${MOD_ID}\\${PAK_FILE}")
         done < <(find "$MOD_DIR" -name "*.pak" -printf '%f\n' | sort)
     done
-    SUMMARY="$((${#MOD_IDS[@]} - ${#MISSING[@]}))/${#MOD_IDS[@]} mod(s) ready: $UNCHANGED unchanged, $UPDATED downloaded, $KEPT kept at the installed version"
+    SUMMARY="$((${#MOD_IDS[@]} - ${#MISSING[@]})) of $(plural "${#MOD_IDS[@]}" mod) ready"
+    [ "$UNCHANGED" = 0 ] || SUMMARY+=" · $UNCHANGED unchanged"
+    [ "$UPDATED" = 0 ] || SUMMARY+=" · $UPDATED downloaded"
+    [ "$KEPT" = 0 ] || SUMMARY+=" · $KEPT kept at the installed version"
+    SUMMARY+=" · $((SECONDS - MODS_BEGIN)) s"
     if [ "${#MISSING[@]}" -eq 0 ]; then
         Log OK "$SUMMARY"
     elif world_exists; then
-        Log ERROR "$SUMMARY. Missing: ${MISSING[*]}"
+        Log ERROR "$SUMMARY · missing: ${MISSING[*]}"
         Log ERROR "Not starting: without a mod, this world could lose what that mod added to it"
         Log INFO "To play without a missing mod, remove its ID from MODS."
         exit 1
     else
-        Log WARN "$SUMMARY. Left out of modlist.txt: ${MISSING[*]}"
+        Log WARN "$SUMMARY · left out of modlist.txt: ${MISSING[*]}"
     fi
     # A list cut short by a full disk would load the world without its mods.
     if ! { [ "${#MODLIST[@]}" -eq 0 ] || printf '%s\n' "${MODLIST[@]}"; } > "$MODS_DIR/.modlist.new"; then
@@ -374,7 +391,7 @@ if [ ! -f "$EXEC" ]; then
     exit 1
 fi
 
-Log START "Server starting on port ${PORT}, query port ${QUERY_PORT}, map ${MAP}"
+Log START "Launching · game ports ${PORT}-$((PORT + 1)), query ${QUERY_PORT}, RCON ${RCON_PORT} · map ${MAP##*/} · $(plural "$MAX_PLAYERS" player)"
 
 ARGS=(
     "${MAP}"

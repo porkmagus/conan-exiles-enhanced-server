@@ -116,10 +116,10 @@ EOF
       sleep() { /bin/sleep 0.1; }  # the 150 s wait in about 15 s
       WINE=true; start_stub lingers; t0=$SECONDS; out=$(shutdown_server); rc=$?; t1=$SECONDS
       # Saved, outlived the wait, was ended by SIGTERM despite pgrep no longer seeing it.
-      [ $rc = 1 ] && ! alive && grep -q 'forcing shutdown' <<<"$out" && [ $((t1 - t0)) -ge 14 ] ;;
+      [ $rc = 1 ] && ! alive && grep -q 'forcing the stop' <<<"$out" && [ $((t1 - t0)) -ge 14 ] ;;
     stop-ends-once-saved)
       WINE=true; start_stub saves; t0=$SECONDS; out=$(shutdown_server); rc=$?; t1=$SECONDS
-      [ $rc = 0 ] && ! alive && grep -q 'OK.*shutdown gracefully' <<<"$out" && [ "$(tail -n 1 "$SAVED/game_0.db-wal")" = 7 ] \
+      [ $rc = 0 ] && ! alive && grep -q 'OK.*World saved; server stopped' <<<"$out" && [ "$(tail -n 1 "$SAVED/game_0.db-wal")" = 7 ] \
         && [ $((t1 - t0)) -ge 5 ] && [ $((t1 - t0)) -le 20 ] ;;
     slow-save-is-not-cut-off)
       WINE=true; start_stub saves 32; out=$(shutdown_server); rc=$?
@@ -136,7 +136,7 @@ EOF
       ! alive && grep -q 'WARN.*does not confirm' <<<"$out" && ! grep -q 'OK' <<<"$out" ;;
     not-found)
       out=$(shutdown_server); rc=$?
-      [ $rc = 1 ] && grep -q 'not found' <<<"$out" ;;
+      [ $rc = 1 ] && grep -q 'No server process' <<<"$out" ;;
     scheduled-restart-when-empty|scheduled-restart-lingering)
       mode=exits; [ "$case_" = scheduled-restart-lingering ] && mode=lingers; start_stub $mode
       out=$(RESTART_INTERVAL_HOURS=1 MOD_UPDATE_RESTART=false WINE=true watchdog 60); rc=$?
@@ -193,10 +193,10 @@ EOF
       echo offline > /tmp/dd-server; start; grep -q 'ERROR.*no connection' <<<"$out" ;;
     mods-order-and-failure)
       echo cut > /tmp/dd-333; start MODS=222,333,111
-      [ "$(cat "$MODS_DIR/modlist.txt")" = $'*222\\mod222.pak\n*111\\mod111.pak' ] && grep -q 'Left out of modlist.txt: 333' <<<"$out" && grep -q GAME-UP <<<"$out" ;;
+      [ "$(cat "$MODS_DIR/modlist.txt")" = $'*222\\mod222.pak\n*111\\mod111.pak' ] && grep -q 'left out of modlist.txt: 333' <<<"$out" && grep -q GAME-UP <<<"$out" ;;
     world-is-not-started-without-a-mod)
       start MODS=222; touch "$SAVED/game_0.db"; echo cut > /tmp/dd-333
-      start MODS=222,333; not_started && grep -q 'ERROR.*Missing: 333' <<<"$out" || return 1
+      start MODS=222,333; not_started && grep -q 'ERROR.*missing: 333' <<<"$out" || return 1
       start 'MODS=222;111'; not_started && grep -q 'ERROR.*commas' <<<"$out" || return 1
       # Taking the mod off the list is the operator's choice.
       start MODS=222; [ $rc = 0 ] && grep -q GAME-UP <<<"$out" || return 1
@@ -316,7 +316,7 @@ EOF
       [ "$(cat "$MODS_DIR/111/mod111.pak")" = "pak 111" ] || return 1
       # Without Steam, a mod missing a PAK is missing: an existing world does not start without it.
       touch "$SAVED/game_0.db"; echo offline > /tmp/dd-111; rm "$MODS_DIR/111/mod111b.pak"
-      start MODS=111; not_started && grep -q 'ERROR.*Missing: 111' <<<"$out" || return 1
+      start MODS=111; not_started && grep -q 'ERROR.*missing: 111' <<<"$out" || return 1
       # A folder from before this check is taken as it is, and checked from then on.
       installed_mod 222 2; start MODS=222; [ $rc = 0 ] && [ -s "$MODS_DIR/222/.paks" ] ;;
     wrong-numbers-are-refused)
@@ -328,7 +328,7 @@ EOF
         start "$setting"; not_started && grep -q "ERROR.*PORT+1" <<<"$out" || return 1
       done
       start PORT=65534 QUERY_PORT=65533 RCON_PORT=65534; [ $rc = 0 ] || return 1
-      start PORT= MAX_PLAYERS=70 RCON_PORT=7777; [ $rc = 0 ] && grep -q 'port 7777' <<<"$out" ;;
+      start PORT= MAX_PLAYERS=70 RCON_PORT=7777; [ $rc = 0 ] && grep -q 'game ports 7777-7778, .* 70 players' <<<"$out" ;;
     steam-out-of-reach)
       # Mods installed while Steam gives no update times count as complete...
       printf '#!/bin/bash\nexit 6\n' > /tmp/fakenet/curl; start MODS=111,222,333; [ $rc = 0 ] || return 1
@@ -439,12 +439,14 @@ stub=$(mktemp -d)
 cat > "$stub/start.sh" <<'EOF'
 #!/bin/bash
 exec python3 -uc '
-import os, signal, socket
+import os, signal, socket, time
 logs = "/home/steam/server-files/ConanSandbox/Saved/Logs"
 os.makedirs(logs, exist_ok=True)
 def end(word):
     print(word)
-    if word == "STUB-SAVED": open(logs + "/ConanSandbox.log", "w").write("PreExit Game\nClientLoadingScreenStopped\n")
+    if word == "STUB-SAVED":
+        time.sleep(1)  # saving takes a moment, in which the stand-in rcon below answers
+        open(logs + "/ConanSandbox.log", "w").write("PreExit Game\nClientLoadingScreenStopped\n")
     os._exit(0)
 def on(sig, word): signal.signal(sig, lambda *_: end(word))
 wine = os.environ["WINE"] == "true"
@@ -457,13 +459,16 @@ if not wine: print("a game line cut o", end="")  # as the native game writes its
 info = b"\xff\xff\xff\xffI\x02stub\0ConanSandbox\0\0Conan Exiles\0\0\0\0\x28\0dw\0\0\0"
 while True: s.sendto(info, s.recvfrom(1024)[1])' ConanSandboxServer-Linux-Shipping
 EOF
-chmod 755 "$stub/start.sh"
-docker run -d --name "$name" -e PUID=1000 -e PGID=1000 -v "$stub/start.sh:/usr/local/lib/conan-server/start.sh:ro" "$IMAGE" > /dev/null
+# A stand-in rcon that answers only once the stop has begun: that answer must not be reported.
+printf '#!/bin/sh\nuntil ls -d /tmp/stopping-* > /dev/null 2>&1; do sleep 0.1; done\n' > "$stub/rcon"
+chmod 755 "$stub/start.sh" "$stub/rcon"
+docker run -d --name "$name" -e PUID=1000 -e PGID=1000 -e RCON_PASSWORD=stub -v "$stub/rcon:/usr/local/bin/rcon:ro" \
+  -v "$stub/start.sh:/usr/local/lib/conan-server/start.sh:ro" "$IMAGE" > /dev/null
 for _ in $(seq 60); do if docker logs "$name" 2>&1 | grep -q READY; then break; fi; sleep 0.5; done
 docker stop -t 60 "$name" > /dev/null 2>&1
 log=$(docker logs "$name" 2>&1); docker rm -f "$name" > /dev/null 2>&1; rm -rf "$stub"
-if grep -q STUB-SAVED <<<"$log" && [ "$(grep -c '^\[READY\]' <<<"$log")" = 1 ] \
-  && grep -q '^\[STOP\]' <<<"$log" && grep -q '^\[ OK \].*shutdown gracefully' <<<"$log"; then echo "PASS stop-while-running"
+if grep -q STUB-SAVED <<<"$log" && [ "$(grep -c '^\[READY\]' <<<"$log")" = 1 ] && ! grep -q RCON <<<"$log" \
+  && grep -q '^\[STOP\]' <<<"$log" && grep -q '^\[ OK \].*World saved; server stopped' <<<"$log"; then echo "PASS stop-while-running"
 else echo "FAIL stop-while-running"; tail -8 <<<"$log" | sed 's/^/    /'; fail=1; fi
 
 # The waits between failed starts. The stand-in start script plays one part per start of the container, and a

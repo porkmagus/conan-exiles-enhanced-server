@@ -7,56 +7,67 @@ MODS_DIR="/home/steam/server-files/ConanSandbox/Mods"
 # start.sh makes LAUNCHED when it starts the game; init.sh makes READY when the game first answers.
 LAUNCHED=/tmp/launched READY=/tmp/ready
 
-# Log output is plain text. Colour is added only on a terminal, and never when
-# NO_COLOR is set (https://no-color.org). Every line goes to stdout so the order
-# in `docker logs` is the order it happened.
-COLOR=
+# Log output is plain text. Colour is added only on a terminal, and never when NO_COLOR is set
+# (https://no-color.org). ACCENT is HamCult's hot pink #E34C86 in the best form the terminal has.
+# Every line goes to stdout, so the order in `docker logs` is the order it happened.
+ACCENT=
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-dumb}" != dumb ]; then
-  COLOR=1
+  case "${COLORTERM:-}:${TERM:-}" in
+    truecolor:*|24bit:*) ACCENT='38;2;227;76;134' ;;
+    *:*256color*) ACCENT='38;5;168' ;;
+    *) ACCENT='35' ;;
+  esac
 fi
 
 # Log TAG MESSAGE: prints "[TAG]   MESSAGE". The message is printed literally.
-# OK, WARN and ERROR are green, yellow and red; INFO is uncoloured; any other
-# tag (INIT, UPDATE, MODS, START, READY, STOP, RESTART) is cyan.
+# OK and READY are green, WARN amber, ERROR red, INFO uncoloured; the phase tags (INIT, UPDATE, MODS,
+# BACKUP, START, STOP, RESTART) are in the accent colour.
 # The native game writes its log in blocks that end in the middle of a line, so scripts that log while
 # it runs set GAME_IS_LOGGING to start on a new line.
 Log() {
-  local label="[$1]" color=36
+  local label="[$1]" color="1;$ACCENT"
   if [ -n "${GAME_IS_LOGGING:-}" ] && [ "${WINE}" != "true" ]; then echo; fi
   case "$1" in
-    OK)    label="[ OK ]"; color=32 ;;
-    WARN)  color=33 ;;
-    ERROR) color=31 ;;
+    OK)    label="[ OK ]"; color='1;32' ;;
+    READY) color='1;32' ;;
+    WARN)  color='1;33' ;;
+    ERROR) color='1;31' ;;
     INFO)  color= ;;
   esac
-  if [ -n "$COLOR" ] && [ -n "$color" ]; then
-    printf '\033[1;%sm%-8s\033[0m %s\n' "$color" "$label" "$2"
+  if [ -n "$ACCENT" ] && [ -n "$color" ]; then
+    printf '\033[%sm%-8s\033[0m %s\n' "$color" "$label" "$2"
   else
     printf '%-8s %s\n' "$label" "$2"
   fi
 }
 
-# The startup banner: the approved HamCult asset, printed whole and unmodified,
-# then the game and the actual runtime.
+# "1 mod", "2 mods": the number $1 and the word $2, with an s unless the number is 1.
+plural() {
+  if [ "$1" = 1 ]; then echo "1 $2"; else echo "$1 ${2}s"; fi
+}
+
+# The startup banner: the approved HamCult asset, printed whole and unmodified, then the game, the actual
+# runtime and the image's commit.
 Banner() {
-  local amber='' os runtime
-  if [ -n "$COLOR" ]; then
-    case "${COLORTERM:-}:${TERM:-}" in
-      truecolor:*|24bit:*) amber='38;2;214;166;76' ;;
-      *:*256color*) amber='38;5;179' ;;
-    esac
-  fi
+  local os runtime image
   # The approved asset is the first output, whole and untouched; probing comes after it.
-  if [ -n "$amber" ]; then printf '\033[%sm' "$amber"; fi
+  if [ -n "$ACCENT" ]; then printf '\033[%sm' "$ACCENT"; fi
   cat /branding || Log ERROR "Cannot read /branding"
-  if [ -n "$amber" ]; then printf '\033[0m'; fi
+  if [ -n "$ACCENT" ]; then printf '\033[0m'; fi
   # shellcheck source=/dev/null
   os=$(. /etc/os-release && echo "$PRETTY_NAME")
   runtime="native Linux"
   if [ "${WINE}" = "true" ]; then
     runtime=$(wine --version 2>/dev/null || echo "Wine (version unknown)")
   fi
-  printf '\nConan Exiles Enhanced Dedicated Server\n%s · %s · %s\n\n' "$os" "$(uname -m)" "$runtime"
+  image=$(cut -c1-7 /etc/hamcult-revision 2>/dev/null)
+  case "$image" in ""|local) image="local build" ;; *) image="image $image" ;; esac
+  if [ -n "$ACCENT" ]; then
+    printf '\n\033[1;%sm%s\033[0m\n\033[2m%s\033[0m\n\n' "$ACCENT" "Conan Exiles Enhanced Dedicated Server" \
+      "$os · $(uname -m) · $runtime · $image"
+  else
+    printf '\nConan Exiles Enhanced Dedicated Server\n%s · %s · %s · %s\n\n' "$os" "$(uname -m)" "$runtime" "$image"
+  fi
 }
 
 set_ini_value() {
@@ -77,8 +88,12 @@ depot_download() {
   shift 2
   while sleep 30; do
     # DepotDownloader counts from 0 to 100% again for each depot.
-    percent=$(grep -aoE '^ *[0-9.]+%' "$DOWNLOAD_LOG" | tail -n 1)
-    Log "$tag" "$name: still working after $((SECONDS - begin)) s${percent:+ (${percent// /} of the current depot)}"
+    percent=$(grep -aoE '^ *[0-9]+(\.[0-9]+)?%' "$DOWNLOAD_LOG" | tail -n 1 | grep -oE '[0-9]+' | head -n 1)
+    if [ -n "$percent" ]; then
+      Log "$tag" "$name: downloading, $percent% of the current depot · $((SECONDS - begin)) s"
+    else
+      Log "$tag" "$name: still working · $((SECONDS - begin)) s"
+    fi
   done &
   beat=$!
   /depotdownloader/DepotDownloader "$@" > "$DOWNLOAD_LOG" 2>&1
@@ -91,11 +106,11 @@ depot_download() {
 
 # Downloads or updates the server files. Returns DepotDownloader's status.
 install() {
-  local os="linux"
+  local os="linux" build="Linux"
   if [ "${WINE}" = "true" ]; then
-    os="windows"
+    os="windows" build="Windows"
   fi
-  Log UPDATE "Checking for server updates (Steam app 443030, $os)"
+  Log UPDATE "Checking Steam for server updates (app 443030, $build build)"
   depot_download UPDATE "Server" \
     -app 443030 \
     -os "$os" \
@@ -159,7 +174,7 @@ server_has_saved() {
 # Returns 1 if it is not able to be shutdown
 shutdown_server() {
   local return_val=0 pid GAME_IS_LOGGING=1
-  Log STOP "Attempting graceful server shutdown"
+  Log STOP "Stopping: the server saves the world first"
 
   pid=$(server_pid)
 
@@ -187,20 +202,20 @@ shutdown_server() {
     if server_has_saved "$pid"; then
       # The game hangs after saving instead of exiting.
       kill -SIGTERM "$pid" 2>/dev/null
-      Log OK "Server shutdown gracefully; the world was saved ($count s)"
+      Log OK "World saved; server stopped · $count s"
     elif kill -0 "$pid" 2>/dev/null; then
-      Log WARN "The save was not confirmed within $count s, forcing shutdown"
+      Log WARN "The save was not confirmed within $count s; forcing the stop"
       # Use the PID we already hold: once the Windows process has saved, its command
       # line is empty and pgrep can no longer find it.
       kill -SIGTERM "$pid"
       return_val=1
     elif server_logged_its_end "$pid"; then
-      Log OK "Server shutdown gracefully; the world was saved ($count s)"
+      Log OK "World saved; server stopped · $count s"
     else
-      Log WARN "The server exited after $count s, but its log does not confirm that the world was saved"
+      Log WARN "The server stopped after $count s, but its log does not confirm that the world was saved"
     fi
   else
-    Log WARN "Server process not found"
+    Log WARN "No server process to stop"
     return_val=1
   fi
 

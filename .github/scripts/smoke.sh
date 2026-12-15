@@ -66,6 +66,26 @@ test "$(printf '%s\n' "$banner" | grep -c 'HAMCULT DEDICATED SERVERS')" = 1
 grep -q "Conan Exiles Enhanced Dedicated Server" <<< "$banner"
 if [ "$VARIANT" = "wine" ]; then grep -q " · wine-" <<< "$banner"; else grep -q " · native Linux" <<< "$banner"; fi
 if grep -q "$(printf '\033')" <<< "$banner"; then echo "escape bytes in a non-TTY banner" >&2; exit 1; fi
+grep -qE " · (image [0-9a-f]{7}|local build)$" <<< "$banner"
+
+echo "== Colour on a terminal: hot pink in the form the terminal has, none without one"
+# docker run -t gives a real TTY. Each line: the environment, then the escape that must (or must not) appear.
+esc=$(printf '\033')
+while IFS='|' read -r envs want; do
+  # shellcheck disable=SC2086  # envs holds several -e options
+  out=$(docker run --rm -t $envs --entrypoint bash "$IMAGE" -c '. /usr/local/lib/conan-server/functions.sh; Banner; Log MODS x; Log OK y' 2>&1)
+  case $want in
+    none) if grep -q "$esc" <<< "$out"; then echo "colour with $envs" >&2; exit 1; fi ;;
+    *) grep -qF "${esc}[${want}m" <<< "$out" || { echo "no ${want} with $envs" >&2; exit 1; }
+       grep -qF "${esc}[1;32m[ OK ]" <<< "$out" || { echo "no green OK with $envs" >&2; exit 1; } ;;
+  esac
+done <<'TERMS'
+-e TERM=xterm-256color -e COLORTERM=truecolor|38;2;227;76;134
+-e TERM=xterm-256color|38;5;168
+-e TERM=xterm|35
+-e TERM=xterm-256color -e COLORTERM=truecolor -e NO_COLOR=1|none
+-e TERM=dumb|none
+TERMS
 
 echo "== A2S healthcheck: healthy only when a complete Steam server info reply arrives"
 # The stand-in answers the first query with each reply given, in turn, and a challenge has to be repeated.

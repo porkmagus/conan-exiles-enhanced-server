@@ -77,7 +77,7 @@ On an automatic restart the container then exits and `restart: unless-stopped` s
 
 ## Logs
 
-`docker compose logs -f` shows plain text with fixed labels: `[INIT]`, `[UPDATE]`, `[MODS]`, `[START]`, `[READY]`, `[STOP]`, `[RESTART]`, `[ OK ]`, `[INFO]`, `[WARN]`, `[ERROR]`. The game's own log follows the `[START]` line. A long download shows a line every 30 seconds. Colour is used only on an interactive terminal, and `NO_COLOR` turns it off.
+`docker compose logs -f` shows plain text with fixed labels: `[INIT]`, `[UPDATE]`, `[MODS]`, `[BACKUP]`, `[START]`, `[READY]`, `[STOP]`, `[RESTART]`, `[ OK ]`, `[INFO]`, `[WARN]`, `[ERROR]`. The banner's last line names the image's commit, which is also the end of its dated tag. Each finished step ends with how long it took, and `[READY]` with the time since the container started; with `RCON_PASSWORD` set, the next line says whether RCON answers. The game's own log follows the `[START]` line. A long download shows a line every 30 seconds. Colour is used only on an interactive terminal, and `NO_COLOR` turns it off.
 
 Logs can contain your join password. Read [Sharing logs](troubleshooting.md#sharing-logs) before you post one.
 

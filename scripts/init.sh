@@ -6,6 +6,8 @@ source "/usr/local/lib/conan-server/functions.sh"
 # shellcheck disable=SC2317
 term_handler() {
     STOPPING=1
+    # The readiness and RCON check would report on a server that is stopping.
+    [ -z "$ready_pid" ] || kill "$ready_pid" 2> /dev/null
     if [ -n "$(server_pid)" ]; then
         shutdown_server
     elif [ -n "$killpid" ]; then
@@ -20,7 +22,7 @@ term_handler() {
 trap 'term_handler' SIGTERM
 
 Banner
-Log INIT "Checking file ownership"
+Log INIT "Checking file ownership for PUID ${PUID} and PGID ${PGID}"
 
 # Left by the previous run of this container, whose PIDs can be in use again.
 rm -rf /tmp/stopping-* "$LAUNCHED" "$READY"
@@ -38,11 +40,22 @@ else
     find /home/steam \( ! -user steam -o ! -group steam \) -exec chown -h steam:steam {} + \
         || Log WARN "Could not set the owner of every file in server-files"
 
-    # Says once when the server first answers; until then the game's own log gives no clear sign.
+    # Says once when the server first answers; until then the game's own log gives no clear sign. Then
+    # checks RCON once, which the watchdog needs to warn players and to see that the server is empty.
     {
         until /usr/local/lib/conan-server/healthcheck.sh > /dev/null 2>&1; do sleep 5; done
         touch "$READY"
-        GAME_IS_LOGGING=1 Log READY "The server answers Steam queries, $SECONDS s after the container started"
+        GAME_IS_LOGGING=1 Log READY "Server is up after $SECONDS s: it answers Steam queries on port ${QUERY_PORT:-27015}"
+        if [ -n "${RCON_PASSWORD}" ]; then
+            for try in $(seq 12); do
+                if rcon --address "127.0.0.1:${RCON_PORT:-25575}" --password "${RCON_PASSWORD}" listplayers > /dev/null 2>&1; then
+                    GAME_IS_LOGGING=1 Log OK "RCON answers on port ${RCON_PORT:-25575}"
+                    break
+                fi
+                [ "$try" = 12 ] && GAME_IS_LOGGING=1 Log WARN "RCON does not answer on port ${RCON_PORT:-25575}; restarts cannot warn players"
+                sleep 5
+            done
+        fi
     } &
     ready_pid="$!"
 
@@ -78,7 +91,7 @@ failures=$(cat "$failed_starts" 2>/dev/null)
 failures=${failures:-0}
 minutes=$((failures < 4 ? 2 ** failures : 16))
 echo "$((failures + 1))" > "$failed_starts"
-Log INFO "Trying again in $minutes minute(s); restart the container to try now"
+Log INFO "Trying again in $(plural "$minutes" minute); restart the container to try now"
 sleep "${minutes}m" &
 killpid="$!"
 # A stop that came just before the wait began has nothing left to end.

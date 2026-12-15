@@ -111,4 +111,8 @@ WORKDIR /usr/local/lib/conan-server
 HEALTHCHECK --start-period=5m \
             CMD /usr/local/lib/conan-server/healthcheck.sh
 
+# The commit the image is built from, shown in the startup banner. Last, so that only this layer changes.
+ARG REVISION=local
+RUN echo "$REVISION" > /etc/hamcult-revision
+
 ENTRYPOINT ["/usr/local/lib/conan-server/init.sh"]
