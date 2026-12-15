@@ -1,8 +1,8 @@
 # Refinement III: reliability completion
 
 2026-12-14. Baseline: scripts of `main` `f07ae44` (the same in PR #18's `5f47b96`), and the published
-`:wine-20261214-f07ae44` (`sha256:8993817c29c3…`) for the real game. Candidate: branch
-`porkmagus/HamCult-Refinement-III-reliability`, not pushed, not published.
+`:wine-20261214-f07ae44` (`sha256:8993817c29c3…`) for the real game. Candidate: scripts and tests at
+`4b89c08` on branch `porkmagus/HamCult-Refinement-III-reliability`, not pushed, not published.
 
 All tests ran on server2 (4 CPUs, 15 GiB, SATA SSD, ext4, Docker 29), in folders, container names and
 volumes of their own, with no published ports. No production server, world, credential or mod list was
@@ -43,7 +43,7 @@ has only their latest versions, so it cannot take an update back. This is now in
 | 8 | Only status 75 and short game runs waited. A wrong setting (status 1) was restarted by Docker at most a minute later, forever, with the banner each time; any other status after using the network (an out-of-memory kill of a download, for one) was restarted at once | Reproduced for status 1; reading for the rest | Every start that ends without a stop waits: 1, 2, 4, 8, then 16 minutes. `RETRY_LATER` is gone | `waits-after-failures` | fails (`1m 2m 4m 1m 1m`) | passes (`1m 2m 4m 1m 1m 2m 4m`) |
 | 9 | A game that ran 10 minutes counted as working even if it never answered a query (a hang while loading, then a crash) | Reproduced | A run counts only after `[READY]` | same | fails | passes |
 | 10 | A `docker stop` before the entrypoint set its handler was lost: PID 1 ignores a signal it has no handler for. During the owner check (long on a large or slow disk) the stop was ignored, the start went on, and Docker killed it at the timeout | Reproduced | The handler is set first; the stop ends the container once the check is over | `stop-while-checking-owners` (stand-in `find` taking 8 s) | fails (50 to 55 s, exit 137, began a download) | passes |
-| 11 | `usermod`/`groupmod` failures exited without a message | Reading | Named, and wait like any failed start | none | | |
+| 11 | A wrong `PUID`/`PGID` exited at once, so Docker restarted it at most a minute later, forever; `usermod`/`groupmod` failures exited without a message | Reproduced by hand (`PUID=abc`) | Named, and wait like any failed start | by hand | exits at once | `[ERROR]`, then waits 1 minute |
 | 12 | Xvfb stayed running through the wait after a Wine crash | Reading | Ended with the watchdog | none | | |
 | 13 | A stop that arrives just before the wait starts would have waited it out | Reading, a window of microseconds | Checked after the wait begins | none | | |
 
@@ -99,7 +99,7 @@ stops the start when it matters.
 
 | Check | Native | Wine |
 |---|---|---|
-| ShellCheck 0.12.0, warning level; `bash -n` | pass | |
+| ShellCheck 0.12.0, warning level; `bash -n`; Compose file renders | pass | |
 | `smoke.sh`, candidate | pass | pass |
 | `lifecycle.sh`, candidate | 44 of 44 | 45 of 45 |
 | `lifecycle.sh` (new tests) on the baseline image | 8 of 44 fail: findings 1, 2, 8 and 9, 10, 14 and 15, 21 and 22, 23, 24 | the same 8 of 45 |
