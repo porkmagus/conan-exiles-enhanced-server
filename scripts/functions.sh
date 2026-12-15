@@ -131,7 +131,7 @@ mod_ids() {
     if [[ "$id" =~ ^[0-9]+$ && "$seen" != *" $id "* ]]; then
       seen+="$id "
       echo "$id"
-    elif [ -n "$1" ]; then
+    elif [ "$1" = warn ]; then
       Log WARN "Ignoring MODS entry '$id' (not a Workshop ID, or listed twice)" >&2
     fi
   done
