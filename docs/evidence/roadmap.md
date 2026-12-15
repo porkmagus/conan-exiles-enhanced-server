@@ -1,7 +1,7 @@
 # Refinement roadmap
 
 The one tracker for the refinement program. Last updated 2026-12-14, on branch
-`porkmagus/HamCult-Refinement-III-reliability` (not merged, not published).
+`porkmagus/HamCult-Refinement-III-reliability` (pull request, not merged, not published).
 
 Requirements come from three briefs held by the owner: the README redesign, Refinement I (phases 0 to 5,
 areas A to H) and the Refinement III to IX continuation. The continuation names

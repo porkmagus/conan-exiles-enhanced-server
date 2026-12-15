@@ -2,7 +2,7 @@
 
 2026-12-14. Baseline: scripts of `main` `f07ae44` (the same in PR #18's `5f47b96`), and the published
 `:wine-20261214-f07ae44` (`sha256:8993817c29c3…`) for the real game. Candidate: scripts and tests at
-`4b89c08` on branch `porkmagus/HamCult-Refinement-III-reliability`, not pushed, not published.
+`f0dbfd3` on branch `porkmagus/HamCult-Refinement-III-reliability`, not merged, not published.
 
 All tests ran on server2 (4 CPUs, 15 GiB, SATA SSD, ext4, Docker 29), in folders, container names and
 volumes of their own, with no published ports. No production server, world, credential or mod list was
