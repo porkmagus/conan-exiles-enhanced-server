@@ -1,0 +1,10 @@
+2026-12-15T15:42:24.119278320Z [INIT]   Checking file ownership for PUID 1000 and PGID 1000
+2026-12-15T15:42:24.172620245Z [UPDATE] Checking Steam for server updates (app 443030, Windows build)
+2026-12-15T15:42:54.184656611Z [UPDATE] Server: still working · 30 s
+2026-12-15T15:43:19.719459740Z [ERROR]  Server download failed (status 1): Error: InitializeSteam failed
+2026-12-15T15:43:19.726509960Z [WARN]   Server update failed; starting the files already installed
+2026-12-15T15:43:19.957527624Z [START]  Launching · game ports 7777-7778, query 27015, RCON 25575 · map ConanSandbox · 40 players
+2026-12-15T15:44:29.555561973Z [READY]  Server is up after 125 s: it answers Steam queries on port 27015
+2026-12-15T15:44:32.311700118Z [ OK ]   RCON answers on port 25575
+2026-12-15T15:44:35.241248856Z [STOP]   Stopping: the server saves the world first
+2026-12-15T15:44:39.295902150Z [ OK ]   World saved; server stopped · 4 s

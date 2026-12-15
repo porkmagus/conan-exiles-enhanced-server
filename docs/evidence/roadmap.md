@@ -53,6 +53,12 @@ Details, tests and results: [refinement-3/verification.md](refinement-3/verifica
 | VIII Distribution, security, integration | not started | Check GHCR digests, first scheduled run, PR #18 status | PR #18 |
 | IX Comparative acceptance | not started | | All of the above |
 
+## Stability and performance audit (2026-12-15)
+
+A separate assignment, not a refinement: [stability-performance-audit.md](stability-performance-audit.md).
+Its brief calls Refinement VI complete and cancels VII as a separate assignment; this repository holds
+no Refinement VI work, so the VI row above is unchanged.
+
 ## Decisions
 
 | Item | Decision | Source |

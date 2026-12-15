@@ -1,0 +1,7 @@
+label,scenario,trial,image,init,update,update_ok,mods,mods_ok,backup_ok,start,a2s,rcon,stop_s,exit,dl_mb,net_rx_mb,anon_peak_mb,io_read_mb,io_write_mb,disk_peak_mb,idle_cpu_pct,idle_anon_mb,downtime_s
+baseline,warm,1,ghcr.io/porkmagus/conan-exiles-enhanced-server:native-20261215-296f318,0.3,0.3,22.4,,,,22.8,49.5,54.6,5.6,143,0,0,8738,4428,4,2,58.3,8738,
+candidate,warm,1,cee-audit-candidate:native,0.3,0.3,21.3,,,,21.5,49.6,53.5,5.6,0,0,0,8738,4430,4,2,58.4,8737,
+candidate,warm,2,cee-audit-candidate:native,0.2,0.3,21.9,,,,22.3,51.6,55.6,6.7,0,0,0,8735,4429,4,1,57.9,8735,
+baseline,warm,2,ghcr.io/porkmagus/conan-exiles-enhanced-server:native-20261215-296f318,0.2,0.3,19.9,,,,20.1,47.5,52.3,5.7,143,0,0,8745,4430,4,0,57.9,8741,
+baseline,warm,3,ghcr.io/porkmagus/conan-exiles-enhanced-server:native-20261215-296f318,0.2,0.3,21.1,,,,21.3,49.5,53.3,5.6,143,0,0,8738,4429,4,1,57.9,8734,
+candidate,warm,3,cee-audit-candidate:native,0.2,0.3,21.4,,,,21.7,49.5,53.8,5.6,0,0,0,8732,4429,4,0,58.3,8732,

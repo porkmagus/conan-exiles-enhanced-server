@@ -159,3 +159,178 @@ Investigated and **not** a defect (no change):
    baseline's spread (Refinement V: ±8 s pair differences on A2S), identical package lists, image size
    within 1 MB. Workloads: three alternating warm pairs each of Wine vanilla, native vanilla and Wine
    with the 20-mod fixture, on one kept world per workload.
+
+## Phase B: fixes and comparison
+
+Candidate: `a26a4a05df6f9fdcb1e2255b5016dbcbdde9e9c2` (branch `porkmagus/audit-stability-performance`,
+PR #25), built on server2 with CI's build arguments (`OS_UPDATES_WEEK=2026-W51`). Its packages match
+the baseline images exactly (344 Wine, 130 native); the scripts layer is 73.7 kB in both. The candidate
+images are 1.69 MB larger in total, in the apt layers (a local build against CI's, the same packages),
+not in the changed layer: above the 1 MB the plan set, explained, not caused by the change.
+
+### Plan execution
+
+| ID | Disposition | Commit | Regression evidence | Status |
+|---|---|---|---|---|
+| F1 | fixed: `shutdown_server` returns 1 without a confirmed save; PID 1 exits with its result after a stop | `37320e3` | baseline image: `stop-while-running` exit 143, `stop-without-a-confirmed-save` exit 143, `exit-without-a-save-is-reported` return 0 (all FAIL, [audit-raw/lifecycle-baseline-wine.txt](audit-raw/lifecycle-baseline-wine.txt)); candidate: PASS in CI, both variants. Real game: every baseline stop exited 143 and every candidate stop with a confirmed save exited 0 (counts in the tables below) | PASS |
+| F2 | fixed: `mod_ids` warns only for `warn` | `a26a4a0` | `watchdog-does-not-repeat-mod-warnings`: FAIL on the baseline (a warning per loop), PASS in CI on both variants | PASS |
+| F3 | no change | — | conhost flat in both observations | EXTERNAL LIMITATION |
+| H-LOG | not a defect: at rest the native game writes ~23 KB/h to the Docker log (below); the 14 KB per 100 s in Phase A was the end of loading. No change to the Compose file or the game's arguments | — | 30-minute native observation | NOT A DEFECT (measured) |
+
+### Tests
+
+| Run | Result |
+|---|---|
+| CI on `a26a4a0` ([run 49570050334](https://github.com/porkmagus/conan-exiles-enhanced-server/actions/runs/49570050334)) | lint (ShellCheck, Compose, README copy) pass; native: smoke OK, lifecycle 47/47; Wine: smoke OK, lifecycle 48/48; registry rehearsal both; publish skipped (pull request) |
+| New lifecycle tests on the baseline Wine image (server2) | 4 FAIL (the new and tightened assertions), 44 PASS |
+
+### Paired comparison
+
+Three alternating pairs per workload (AB, BA, AB), a new container per trial on one kept world, page
+cache dropped first, `--cpus 3 --memory 12g`. Seconds from the container's start; median [range];
+Δ = candidate − baseline per pair. Raw: [audit-raw/](audit-raw/) `*-pairs.csv`.
+
+| Workload | Metric | Baseline | Candidate | Δ per pair |
+|---|---|---|---|---|
+| Wine, vanilla | launch | 25.4 [22.7–26.6] | 27.3 [25.0–27.5] | +4.6, −1.6, +2.1 |
+| | A2S | 76.3 [76.2–86.5] | 78.7 [78.2–83.7] | +7.5, −7.8, +1.9 |
+| | RCON | 82.8 [82.6–91.9] | 85.1 [84.1–90.4] | +7.8, −6.8, +1.3 |
+| | stop | 5.9 s [5.9–6.9] | 5.9 s [5.9–6.9] | 0, −1.0, +1.0 |
+| | idle CPU | 75.4 % [74.8–75.5] | 76.1 % [75.9–76.9] | +2.1, +0.6, +0.5 |
+| | idle memory | 9295 MB | 9296 MB | +1, +3, −1 |
+| | exit after stop | 143 ×3 | **0 ×3** | |
+| Native, vanilla | launch | 21.3 [20.1–22.8] | 21.7 [21.5–22.3] | −1.3, +2.2, +0.4 |
+| | A2S | 49.5 [47.5–49.5] | 49.6 [49.5–51.6] | +0.1, +4.1, 0.0 |
+| | RCON | 53.3 [52.3–54.6] | 53.8 [53.5–55.6] | −1.1, +3.3, +0.5 |
+| | stop | 5.6 s [5.6–5.7] | 5.6 s [5.6–6.7] | 0, +1.0, 0 |
+| | idle CPU | 57.9 % [57.9–58.3] | 58.3 % [57.9–58.4] | +0.1, 0, +0.4 |
+| | idle memory | 8738 MB | 8735 MB | −1, −6, −2 |
+| | exit after stop | 143 ×3 | **0 ×3** | |
+
+The wrapper code that runs before the launch, between launch and A2S, and at rest is unchanged, so no
+speed change is expected or claimed; these pairs are the no-regression gate. Wine vanilla A2S pair
+differences change sign and stay within ±8 s, as in Refinement V. Idle CPU under Wine is higher for the
+candidate in all three pairs by 0.5–2.1 points of one CPU; that is the engine's load (the watchdog
+sleeps for 600 s and the healthcheck is unchanged), within one run's own range, and not claimed either way.
+
+### Native observation (candidate)
+
+30 minutes from 16:15 UTC, `cee-audit-candidate:native`, vanilla, one-minute samples
+([audit-raw/obs-native-candidate.tsv](audit-raw/obs-native-candidate.tsv),
+[audit-raw/rss-native-candidate.txt](audit-raw/rss-native-candidate.txt)).
+
+| Metric | Result |
+|---|---|
+| Ready | `[READY]` 51 s after the start |
+| Processes, zombies, threads, open files | 7, 0, 32, 75–77, flat |
+| Game memory | 9.0–9.2 GB RSS; cgroup anonymous 8.7–8.9 GB |
+| Wrapper | watchdog 3.8 MB RSS, init 3.8 MB, flat |
+| CPU at rest | 61–65 % of one CPU (the game) |
+| Docker log at rest | 37 lines, 9,192 bytes from 16:20 to 16:44 UTC: ~23 KB/h, ~0.55 MB a day |
+| Stop | 5.6 s, save confirmed, **exit 0**; `quick_check` ok |
+
+### Wine observation: baseline and candidate
+
+The same 75-minute run on each image, one after the other on the same host and world:
+`RESTART_INTERVAL_HOURS=1`, `restart: unless-stopped`, vanilla, one-minute samples, then a timed
+`docker stop -t 180`. Baseline 13:32–14:50 UTC, candidate 16:45–18:02 UTC. Raw:
+[audit-raw/obs-wine-baseline.tsv](audit-raw/obs-wine-baseline.tsv),
+[audit-raw/obs-wine-candidate.tsv](audit-raw/obs-wine-candidate.tsv) and the `rss-wine-*.txt` files.
+The candidate's first start backed up the world (1 MB, 0 s), because the 20-mod trials had left another
+mod list: the real pre-change backup, working.
+
+| Metric | Baseline | Candidate |
+|---|---|---|
+| Samples before the restart / after | 58 / 13 | 58 / 14 |
+| CPU at rest before / after the restart (mean, % of one CPU) | 81.9 / 84.5 | 81.1 / 83.5 |
+| Open files before the restart | 904–911 | 900–902 |
+| Zombies (max of all samples) | 0 | 0 |
+| Wrapper RSS (init, watchdog, Xvfb, wineserver) | 4.0, 3.7, 19, 15 MB, flat | 4.1, 3.8, 19, 15 MB, flat |
+| `conhost.exe` (F3) | 346 MB, flat | 346 MB, flat |
+| Docker log in the hour before the restart | +10 KB | +23 KB (engine warnings) |
+| Scheduled restart | at 61 min; save confirmed 6 s; `[READY]` 60 s after the new start; exit 143 | at 61 min; save confirmed 6 s; `[READY]` 60 s after the new start; exit 143 |
+| Final stop | 6.9 s, confirmed, **exit 143** | 6.9 s, confirmed, **exit 0** |
+| World after the stop | `quick_check` ok | `quick_check` ok |
+
+A planned restart keeps exiting 143 on purpose: it is `su`'s status, and a non-zero status keeps an
+`on-failure` restart policy restarting the container. One sample's CPU after each restart is negative
+because the restarted container's cgroup counts from zero; it is left out of the means.
+
+### Fault: no network (candidate, Wine)
+
+`--network none` on the kept vanilla world ([audit-raw/fault-nonet.txt](audit-raw/fault-nonet.txt)):
+DepotDownloader failed after 55 s (`InitializeSteam failed`), the start logged `[WARN] Server update
+failed; starting the files already installed`, and the game answered A2S inside the container 125 s after
+the start (healthy), RCON answered, and the stop saved in 4 s with exit 0. The other faults (Steam,
+Workshop, RCON, disk, config, interrupted downloads and stops) are covered by the 47–48 lifecycle cases
+with stand-ins, unchanged by this work and passing.
+
+### 20-mod stack (Wine) and a finding about the comparison itself
+
+[`bench/mods-20.txt`](../../bench/mods-20.txt) on the kept world. One candidate download first:
+mod step 169.8 s for 5,203 MB (Refinement V on the same code: 148–181 s, median 169), world backed up
+before it ran with the new list, A2S at 322.3 s, stop 7.0 s, exit 0.
+
+| Warm, seconds | GHCR baseline (6 pairs, order AB BA AB BA AB BA) | Candidate | Δ per pair |
+|---|---|---|---|
+| launch | 25.5 [23.2–28.3] | 25.2 [23.1–29.1] | −0.1, +5.2, −2.0, −1.5, +0.6, −3.9 |
+| A2S | 85.6 [80.5–92.7] | 90.9 [86.7–101.7] | +15.1, +8.1, +4.1, −1.6, +4.0, +16.7 |
+| stop | 7.1 s | 7.1 s | median +0.05 |
+| idle CPU | 82.2 % | 82.6 % | median +0.2 |
+| idle memory | 11,849 MB | 11,842 MB | median −10 |
+| exit after stop | 143 ×6 | **0 ×6** | |
+
+Against the published image the candidate reached A2S a median 6.1 s later, in 5 of 6 pairs, all of it
+between launch and A2S, where no changed code runs. The two images hold identical files (paths and sizes
+compared; only `functions.sh` and `init.sh` differ) and packages, but the published image was pulled
+from GHCR and the candidate was built on server2, so their lower layers are separate copies on disk,
+read cold in every trial. **Control:** the baseline source built on server2 the same way shares every
+lower layer with the candidate (the build took 3 s, all cache hits), leaving only the scripts different:
+
+| Warm, seconds | Baseline built on server2 (3 pairs, AB BA AB) | Candidate | Δ per pair |
+|---|---|---|---|
+| A2S | 88.7 [88.6–88.9] | 86.9 [86.5–90.7] | −2.4, +2.1, −1.8 |
+| RCON | 94.6 | 93.4 | −2.3, +2.2, −0.7 |
+| stop | 7.0 s | 7.0 s | −0.1, 0, +0.1 |
+| idle CPU | 83.2 % | 82.7 % | −1.6, +0.4, −0.5 |
+| exit after stop | 143 ×3 | **0 ×3** | |
+
+So the change costs nothing measurable, and the earlier gap belongs to how the image got onto the disk,
+not to the code. Comparisons of a published image with a local build carry that difference; Refinement
+V's pairs compared two local builds. Raw: `wine20-pairs.csv`, `wine20-local-pairs.csv`.
+
+### Summary
+
+| | Count | Fixed | Unfixed |
+|---|---|---|---|
+| P0 | 0 | — | — |
+| P1 | 0 | — | — |
+| P2 verified | 2 (F1, F2) | 2 | 0 |
+| External limitation | 1 (F3, Wine conhost 325 MB, flat) | — | 1 |
+| Hypotheses | 1 measured and closed (H-LOG); 1 NOT VERIFIED (extra restart after a Workshop API failure) | — | — |
+
+The wrapper is small and already avoids the waste this audit looked for: no recursive `chown` writes, no
+repeated downloads, one Workshop request per start and per 10 minutes, a healthcheck costing 0.07 % of one
+CPU, no growth in processes, files, threads or wrapper memory over 75 minutes. Time and memory go to the
+engine, to `-validate` (approved) and to Steam. Runtime change: 6 lines in `init.sh` and `functions.sh`; no
+dependency, setting, Compose, port or privilege change; one sentence in `docs/operations.md`.
+
+### Limits
+
+- The observations ran 75 minutes (Wine) and 30 minutes (native): not a soak; the seven-day run is the
+  owner's (waiver).
+- No client joined; no tick-rate metric exists; A2S is not a browser listing.
+- 46-mod list, mature world, power loss, OOM kill, real multi-PAK mod, real Steam game update: owner
+  waivers, not run. Native 20-mod runs: not done (Wine is the default).
+- Arcane deployment was not repeated: nothing in the Compose file, mounts, permissions or startup changed.
+- The publisher's contract (`modlist.txt` format and order, PAK layout, `MODS`, `QUERY_PORT`) is untouched;
+  the lifecycle cases that assert it pass.
+- Main-branch publication and the published digests: pending the owner's merge.
+
+### Cleanup
+
+On server2, everything this work made was removed: the `~/cee-audit` folder (worlds, installs, raw files,
+15 GB), the containers, the two candidate images, the local baseline image and the two pulled baseline
+tags. Free space is back to 37 GB, as before. Untouched: the Arcane agent, the existing images, and the
+`cee-final`, `cel-*` and other folders from earlier work. The host's BuildKit cache (13.95 GB, shared with
+earlier work) was not pruned, because pruning is host-wide. Production was not accessed.
