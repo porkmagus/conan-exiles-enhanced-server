@@ -218,7 +218,7 @@ mod_complete() {
     if [ -e "$1/.paks" ]; then
         [ "$now" = "$(cat "$1/.paks")" ]
     else
-        echo "$now" > "$1/.paks" 2>/dev/null || true
+        echo "$now" 2>/dev/null > "$1/.paks" || true
     fi
 }
 
