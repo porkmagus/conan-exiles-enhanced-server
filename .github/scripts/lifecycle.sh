@@ -63,7 +63,8 @@ EOF
   # start.sh with the native layout and a stand-in DepotDownloader, which does what the word in
   # /tmp/dd-server or /tmp/dd-MODID says: ok (the default) installs, offline fails before touching a file,
   # cut fails part-way and leaves a damaged file at its final path (as 3.4.0 does, which writes in place),
-  # moved dies after it moved a file to its staging folder to rewrite it (as 3.4.0 does for a changed file).
+  # moved dies after it moved a file to its staging folder to rewrite it (as 3.4.0 does for a changed file),
+# multi installs a mod with two PAK files.
   cat > /depotdownloader/DepotDownloader <<'EOF'
 #!/bin/bash
 mod=server
@@ -80,6 +81,7 @@ rm -rf "$dir/.DepotDownloader/staging"
 echo "Total downloaded: $(cat /tmp/dd-bytes 2>/dev/null || echo 0) bytes (0 bytes uncompressed) from 1 depots"
 [ "$mod" != server ] || [ -e "$dir/lib.so" ] || touch "$dir/lib.so"
 if [ "$mod" = server ]; then printf '#!/bin/bash\necho GAME-UP\n' > "$file"; else echo "pak $mod" > "$file"; fi
+[ "$mode" != multi ] || echo "second pak $mod" > "$dir/mod${mod}b.pak"
 EOF
   mkdir /tmp/fakenet; cp "$SHADOW/curl" /tmp/fakenet/
   # An installed mod $1 with the update time $2, which is older than the stand-in Workshop's.
@@ -88,6 +90,12 @@ EOF
   real_world() {
     mkdir -p "$SAVED/Config"; echo x > "$SAVED/Config/Game.ini"; touch "$SAVED/game_0_backup_1.db"
     python3 -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute("create table t(x)"); c.execute("insert into t values(42)"); c.commit()' "$SAVED/game_0.db"
+  }
+  # The same in write-ahead-log mode, as the game keeps it, left as a crash leaves it: the row is only in the log.
+  wal_world() {
+    mkdir -p "$SAVED/Config"; echo x > "$SAVED/Config/Game.ini"
+    python3 -c 'import os, sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute("pragma journal_mode=wal"); c.execute("create table t(x)"); c.execute("insert into t values(42)"); c.commit(); os._exit(0)' "$SAVED/game_0.db"
+    [ -s "$SAVED/game_0.db-wal" ]
   }
   BACKUPS=/home/steam/server-files/backups
   # True if the last start worked and there are $1 backups. Their names hold the second, so it waits for the next one.
@@ -242,16 +250,71 @@ EOF
       echo 1 > "$MODS_DIR/111/.updated"; echo cut > /tmp/dd-333
       start MODS=111,333; not_started && [ ! -e "$BACKUPS" ] || return 1
       start MODS=111; backups 1 || return 1
-      # No space, then a damaged database: warned about, started, and the good backup is kept.
-      printf '#!/bin/bash\necho Avail; echo 10\n' > /tmp/fakenet/df; chmod +x /tmp/fakenet/df
-      start MODS=111,222; backups 1 && grep -q 'WARN.*disk space' <<<"$out" || return 1
-      rm /tmp/fakenet/df; printf 'SQLite format 3 damaged' > "$SAVED/game_0.db"
-      start MODS=111,222; backups 1 && grep -q 'WARN.*has errors' <<<"$out" && grep -q GAME-UP <<<"$out" ;;
+      # Each failure below: not started with the changed list, nothing left half-written, the mark and the
+      # good backup kept. No space, then tar, sync and the rename fail.
+      kept() { not_started && [ "$(find "$BACKUPS" -type f | wc -l)" = 1 ] && [ -e "$SAVED/.backup-due" ] \
+        && [ "$(cat "$MODS_DIR/modlist.txt")" = '*111\mod111.pak' ]; }
+      printf '#!/bin/bash\necho Avail; echo 10\n' > /tmp/fakenet/df
+      printf '#!/bin/bash\nfor a; do [ "$p" != -cf ] || echo HALF > "$a"; p=$a; done; exit 1\n' > /tmp/fakenet/tar
+      printf '#!/bin/bash\n[[ "$*" != *backups* ]] || exit 1; exec /bin/sync "$@"\n' > /tmp/fakenet/sync
+      printf '#!/bin/bash\n[[ "$*" != *backups/world-* ]] || exit 1; exec /bin/mv "$@"\n' > /tmp/fakenet/mv
+      for tool in df tar sync mv; do
+        chmod +x "/tmp/fakenet/$tool"; start MODS=111,222; rm "/tmp/fakenet/$tool"
+        kept && grep -q 'ERROR.*\(twice its size\|could not be backed up\)' <<<"$out" || { echo "after $tool"; return 1; }
+      done
+      # A damaged database: not started, named, the good backup kept.
+      cp "$SAVED/game_0.db" /tmp/good.db; printf 'SQLite format 3 damaged' > "$SAVED/game_0.db"
+      start MODS=111,222; kept && grep -q 'ERROR.*failed SQLite.*game_0.db' <<<"$out" || return 1
+      cp /tmp/good.db "$SAVED/game_0.db"
+      # Once the world is fine, the start makes the backup and goes on.
+      start MODS=111,222; backups 2 && [ ! -e "$SAVED/.backup-due" ] && [ "$(wc -l < "$MODS_DIR/modlist.txt")" = 2 ] ;;
+    backup-of-a-killed-update-and-wal-world)
+      # Killed after the game download finished, before it marked the world for a backup.
+      start; wal_world || return 1
+      touch /home/steam/server-files/.update-unfinished
+      start; backups 1 || return 1
+      mkdir /tmp/restore; tar -xzf "$(find "$BACKUPS" -type f)" -C /tmp/restore
+      [ "$(python3 -c 'import sqlite3; print(sqlite3.connect("/tmp/restore/server-files/ConanSandbox/Saved/game_0.db").execute("select x from t").fetchone()[0])')" = 42 ] ;;
+    mark-that-cannot-be-written-stops-the-start)
+      start MODS=111; real_world; rm -f /tmp/dd-bytes
+      printf '#!/bin/bash\n[[ "$*" != *.backup-due* ]] || exit 1; exec /bin/touch "$@"\n' > /tmp/fakenet/touch; chmod +x /tmp/fakenet/touch
+      start MODS=111,222; not_started && grep -q 'ERROR.*backup-due' <<<"$out" && [ "$(cat "$MODS_DIR/modlist.txt")" = '*111\mod111.pak' ] || return 1
+      # After a game download as well: the update stays unfinished, so the next start backs up.
+      echo 5 > /tmp/dd-bytes; start MODS=111; not_started && [ -e /home/steam/server-files/.update-unfinished ] || return 1
+      rm /tmp/fakenet/touch /tmp/dd-bytes; start MODS=111; backups 1 ;;
+    unwritable-world-is-not-started)
+      # As the steam user, who runs the server: root can write anything.
+      chown -R steam:steam /home/steam /tmp/fakenet; rm -f /tmp/dd-calls /tmp/depotdownloader.log
+      as_steam() { su steam -s /bin/bash -c "env WINE=false PATH=/tmp/fakenet:\$PATH bash $S/start.sh" > /tmp/start.log 2>&1; rc=$?; out=$(cat /tmp/start.log); }
+      as_steam; [ $rc = 0 ] || return 1
+      su steam -s /bin/bash -c "python3 -c 'import sqlite3; sqlite3.connect(\"$SAVED/game_0.db\").execute(\"create table t(x)\")'"
+      chown root:root "$SAVED/game_0.db"
+      as_steam; not_started && grep -q 'ERROR.*Cannot write to ConanSandbox/Saved/game_0.db' <<<"$out" || return 1
+      chown steam:steam "$SAVED/game_0.db"; chown root:root "$SAVED"
+      as_steam; not_started && grep -q 'ERROR.*Cannot write to ConanSandbox/Saved,' <<<"$out" || return 1
+      chown steam:steam "$SAVED"; as_steam; [ $rc = 0 ] && grep -q GAME-UP <<<"$out" ;;
+    missing-or-cut-pak-is-downloaded-again)
+      # A mod with two PAK files: one deleted, then one cut short. Both are found and downloaded again.
+      echo multi > /tmp/dd-111; start MODS=111; [ "$(wc -l < "$MODS_DIR/modlist.txt")" = 2 ] || return 1
+      rm "$MODS_DIR/111/mod111b.pak"; start MODS=111
+      [ -s "$MODS_DIR/111/mod111b.pak" ] && [ "$(wc -l < "$MODS_DIR/modlist.txt")" = 2 ] || return 1
+      truncate -s 2 "$MODS_DIR/111/mod111.pak"; start MODS=111
+      [ "$(cat "$MODS_DIR/111/mod111.pak")" = "pak 111" ] || return 1
+      # Without Steam, a mod missing a PAK is missing: an existing world does not start without it.
+      touch "$SAVED/game_0.db"; echo offline > /tmp/dd-111; rm "$MODS_DIR/111/mod111b.pak"
+      start MODS=111; not_started && grep -q 'ERROR.*Missing: 111' <<<"$out" || return 1
+      # A folder from before this check is taken as it is, and checked from then on.
+      installed_mod 222 2; start MODS=222; [ $rc = 0 ] && [ -s "$MODS_DIR/222/.paks" ] ;;
     wrong-numbers-are-refused)
       for setting in PORT=abc QUERY_PORT=70000 RCON_PORT=1.5 MAX_PLAYERS=0; do
         start "$setting"; not_started && grep -q "ERROR.*${setting%=*}=" <<<"$out" || return 1
       done
-      start PORT= MAX_PLAYERS=70; [ $rc = 0 ] && grep -q 'port 7777' <<<"$out" ;;
+      # The game uses PORT and PORT+1 over UDP; RCON is TCP.
+      for setting in "PORT=65535" "QUERY_PORT=7777" "QUERY_PORT=7778" "PORT=27014"; do
+        start "$setting"; not_started && grep -q "ERROR.*PORT+1" <<<"$out" || return 1
+      done
+      start PORT=65534 QUERY_PORT=65533 RCON_PORT=65534; [ $rc = 0 ] || return 1
+      start PORT= MAX_PLAYERS=70 RCON_PORT=7777; [ $rc = 0 ] && grep -q 'port 7777' <<<"$out" ;;
     steam-out-of-reach)
       # Mods installed while Steam gives no update times count as complete...
       printf '#!/bin/bash\nexit 6\n' > /tmp/fakenet/curl; start MODS=111,222,333; [ $rc = 0 ] || return 1
@@ -280,11 +343,12 @@ EOF
       start_stub exits; mkdir -p "$MODS_DIR/111"; echo 1 > "$MODS_DIR/111/.updated"
       out=$(MODS=111 MOD_UPDATE_RESTART=true RESTART_INTERVAL_HOURS=1.5 RESTART_WARNING_MINUTES=abc WINE=true watchdog 60); rc=$?
       [ $rc = 0 ] && ! alive && [ "$(wc -l < /tmp/broadcasts)" = 5 ] && [ "$(grep -c 'WARN.*is not a whole number' <<<"$out")" = 2 ] ;;
-    unreadable-ini-is-reported)
+    unreadable-ini-is-not-started)
+      # The old RCON or admin password would stay in force.
       local ini=/home/steam/server-files/ConanSandbox/Saved/Config/LinuxServer/Game.ini
       mkdir -p "${ini%/*}"; printf '\xff\xfe[\0' > "$ini"; cp "$ini" /tmp/before
       start
-      grep -q 'ERROR.*Could not set RconPassword in .*Game.ini' <<<"$out" && cmp "$ini" /tmp/before && grep -q GAME-UP <<<"$out" ;;
+      not_started && grep -q 'ERROR.*Could not set RconEnabled in .*Game.ini' <<<"$out" && cmp "$ini" /tmp/before ;;
     *) echo "unknown case $case_"; return 2 ;;
   esac
   local ok=$?
@@ -292,7 +356,7 @@ EOF
   return $ok
 }
 
-cases="wine-graceful native-graceful wine-lingers stop-ends-once-saved slow-save-is-not-cut-off second-stop-joins-the-first stop-without-a-marker not-found scheduled-restart-when-empty scheduled-restart-lingering no-restart-with-players mod-update-restart no-restart-for-uninstalled-mod no-restart-when-rcon-fails no-restart-on-blank-rcon-reply first-install-fails update-fails-offline broken-off-download-is-not-started mods-order-and-failure failed-mod-update-keeps-the-good-copy watchdog-number-settings unreadable-ini-is-reported exit-without-a-save-is-reported broken-off-download-is-not-started-without-updates file-left-in-staging-is-noticed download-log-is-short world-is-not-started-without-a-mod killed-mod-replacement-is-undone mod-copy-or-replacement-fails unwritable-modlist-is-not-started deleted-pak-is-downloaded-again world-is-backed-up-before-a-change backup-survives-failures wrong-numbers-are-refused steam-out-of-reach"
+cases="wine-graceful native-graceful wine-lingers stop-ends-once-saved slow-save-is-not-cut-off second-stop-joins-the-first stop-without-a-marker not-found scheduled-restart-when-empty scheduled-restart-lingering no-restart-with-players mod-update-restart no-restart-for-uninstalled-mod no-restart-when-rcon-fails no-restart-on-blank-rcon-reply first-install-fails update-fails-offline broken-off-download-is-not-started mods-order-and-failure failed-mod-update-keeps-the-good-copy watchdog-number-settings unreadable-ini-is-not-started exit-without-a-save-is-reported broken-off-download-is-not-started-without-updates file-left-in-staging-is-noticed download-log-is-short world-is-not-started-without-a-mod killed-mod-replacement-is-undone mod-copy-or-replacement-fails unwritable-modlist-is-not-started deleted-pak-is-downloaded-again world-is-backed-up-before-a-change backup-survives-failures wrong-numbers-are-refused steam-out-of-reach backup-of-a-killed-update-and-wal-world mark-that-cannot-be-written-stops-the-start unwritable-world-is-not-started missing-or-cut-pak-is-downloaded-again"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 for c in $cases; do
   { { declare -f inner; echo 'inner "$@"'; } | docker run --rm -i --entrypoint bash "$IMAGE" -s "$c" > "$tmp/$c.out" 2>&1; echo $? > "$tmp/$c.rc"; } &
@@ -373,9 +437,11 @@ wine = os.environ["WINE"] == "true"
 on(signal.SIGINT, "STUB-SAVED" if wine else "STUB-LOST")
 on(signal.SIGTERM, "STUB-LOST" if wine else "STUB-SAVED")
 s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(("127.0.0.1", 27015))
+open("/tmp/launched", "w")
 print("STUB-UP")
 if not wine: print("a game line cut o", end="")  # as the native game writes its log
-while True: s.sendto(b"\xff\xff\xff\xffI\x11stub\0", s.recvfrom(1024)[1])' ConanSandboxServer-Linux-Shipping
+info = b"\xff\xff\xff\xffI\x02stub\0ConanSandbox\0\0Conan Exiles\0\0\0\0\x28\0dw\0\0\0"
+while True: s.sendto(info, s.recvfrom(1024)[1])' ConanSandboxServer-Linux-Shipping
 EOF
 chmod 755 "$stub/start.sh"
 docker run -d --name "$name" -e PUID=1000 -e PGID=1000 -v "$stub/start.sh:/usr/local/lib/conan-server/start.sh:ro" "$IMAGE" > /dev/null
@@ -397,11 +463,12 @@ echo >> /stub/starts
 case $(wc -l < /stub/starts) in
   1|2) exit 75 ;;                                             # a failed download: 1 and 2 minutes
   3) touch /tmp/launched; exit 1 ;;                           # a crash after the launch: 4
-  4) touch -d '20 minutes ago' /tmp/launched; exit 1 ;;       # a crash after a long run: none, and starts over
+  4) touch -d '20 minutes ago' /tmp/launched; touch /tmp/ready; exit 1 ;;  # after a long run: none, starts over
   5) exit 75 ;;                                               # 1
   6) touch /tmp/launched; mkdir /tmp/stopping-1; exit 0 ;;    # a restart by the watchdog: none, and starts over
-  7) exit 1 ;;                                                # a wrong setting: left to Docker
-  8) exit 75 ;;                                               # 1
+  7) exit 1 ;;                                                # a wrong setting: 1
+  8) touch -d '20 minutes ago' /tmp/launched; exit 1 ;;       # a long run that never answered: 2
+  9) exit 75 ;;                                               # 4
   *) echo STUB-DONE; exec /bin/sleep 600 ;;
 esac
 EOF
@@ -412,7 +479,7 @@ docker run -d --name "$name" --restart unless-stopped -e PUID=1000 -e PGID=1000 
 for _ in $(seq 120); do if docker logs "$name" 2>&1 | grep -q STUB-DONE; then break; fi; sleep 0.5; done
 log=$(docker logs "$name" 2>&1); waits=$(cat "$stub/waits")
 docker rm -f "$name" > /dev/null 2>&1; rm -rf "$stub"
-if [ "$waits" = "1m 2m 4m 1m 1m " ] && [ "$(grep -c 'ERROR.*ended by itself' <<<"$log")" = 2 ]; then echo "PASS waits-after-failures"
+if [ "$waits" = "1m 2m 4m 1m 1m 2m 4m " ] && [ "$(grep -c 'ERROR.*ended by itself' <<<"$log")" = 3 ]; then echo "PASS waits-after-failures"
 else echo "FAIL waits-after-failures (waits: $waits)"; tail -8 <<<"$log" | sed 's/^/    /'; fail=1; fi
 
 echo "== Entrypoint stop during such a wait"
@@ -424,6 +491,19 @@ t0=$(date +%s); docker stop -t 20 "$name" > /dev/null; took=$(($(date +%s) - t0)
 log=$(docker logs "$name" 2>&1); docker rm -f "$name" > /dev/null 2>&1; rm -rf "$stub"
 if grep -q 'Trying again' <<<"$log" && [ "$took" -le 10 ]; then echo "PASS stop-while-waiting"
 else echo "FAIL stop-while-waiting (${took}s)"; fail=1; fi
+
+# As PID 1 the entrypoint ignores a SIGTERM that comes before it has a handler. The owner check before the start
+# can take a while on a large or slow disk; here a stand-in find takes 8 s. The stop has to end the container
+# once that is over, not wait out the stop timeout.
+echo "== Entrypoint stop while it checks file owners"
+stub=$(mktemp -d) || exit 1
+printf '#!/bin/bash\necho STUB-FIND >&2; /bin/sleep 8; exec /usr/bin/find "$@"\n' > "$stub/find"; chmod 755 "$stub/find"
+docker run -d --name "$name" -e PUID=1000 -e PGID=1000 -v "$stub/find:/usr/local/bin/find:ro" "$IMAGE" > /dev/null
+for _ in $(seq 60); do if docker logs "$name" 2>&1 | grep -q STUB-FIND; then break; fi; sleep 0.5; done
+t0=$(date +%s); docker stop -t 30 "$name" > /dev/null; took=$(($(date +%s) - t0))
+state=$(docker inspect "$name" --format 'exit={{.State.ExitCode}}'); docker rm -f "$name" > /dev/null 2>&1; rm -rf "$stub"
+if [ "$took" -le 15 ] && [ "$state" = exit=0 ]; then echo "PASS stop-while-checking-owners"
+else echo "FAIL stop-while-checking-owners (${took}s, $state)"; fail=1; fi
 
 # A restarted container keeps /tmp, so the killed Xvfb's lock file is still there. If its PID is in use
 # again, Xvfb refuses to start; PID 1 always is.

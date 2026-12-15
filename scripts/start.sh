@@ -25,57 +25,88 @@ for NAME in PORT QUERY_PORT RCON_PORT MAX_PLAYERS; do
         exit 1
     fi
 done
+# The game also uses UDP port PORT+1. RCON is TCP, so it may share a number with them.
+if [ "$PORT" -eq 65535 ]; then
+    Log ERROR "PORT=65535 leaves no room for PORT+1, which the game also uses"
+    exit 1
+elif [ "$QUERY_PORT" -eq "$PORT" ] || [ "$QUERY_PORT" -eq $((PORT + 1)) ]; then
+    Log ERROR "QUERY_PORT=$QUERY_PORT is taken: the game uses UDP ports PORT and PORT+1 ($PORT and $((PORT + 1)))"
+    exit 1
+fi
 
 SAVED="$SERVER_FILES/ConanSandbox/Saved"
 world_exists() {
     compgen -G "$SAVED/*.db" > /dev/null
 }
 
-# The world is backed up before it first runs with other game files or mods. The mark is made before they
-# change and stays until a backup succeeded, so a start that fails in between does not lose the backup.
+# A world that cannot be written would lose everything played since the start. (Settings files may be
+# read-only on purpose, so that the game keeps its hands off them.)
+UNWRITABLE=$(find "$SAVED" -maxdepth 1 \( -path "$SAVED" -o -name '*.db*' \) ! -writable -print -quit 2>/dev/null)
+if [ -n "$UNWRITABLE" ]; then
+    Log ERROR "Cannot write to ${UNWRITABLE#"$SERVER_FILES/"}, so the server could not save the world; not starting"
+    Log INFO "server-files has to belong to PUID and PGID (${PUID}:${PGID}), or be writable by them."
+    exit 1
+fi
+
+# The world is backed up before it first runs with other game files or mods, and it does not run with them
+# until that worked. The mark is made before they change and stays until a backup succeeded, so a start that
+# fails in between still makes the backup. Game files and mods are not in it: Steam has only their latest.
 BACKUP_DUE="$SAVED/.backup-due"
 BACKUPS="$SERVER_FILES/backups"
 need_backup() {
-    ! world_exists || touch "$BACKUP_DUE"
+    world_exists || return 0
+    touch "$BACKUP_DUE" && return
+    Log ERROR "Cannot write ConanSandbox/Saved/.backup-due, so the world could not be backed up; not starting"
+    exit 1
 }
 backup_world() {
     if [ ! -e "$BACKUP_DUE" ] || ! world_exists; then return; fi
-    local begin=$SECONDS name size free new
+    local begin=$SECONDS name size free new problem
     local -a files dbs
     name="world-$(date -u +%Y%m%d-%H%M%S).tar.gz"
     new="$BACKUPS/.new"
     Log INFO "The game or its mods changed; backing up the world first"
-    # Nothing has the database open here, so its files can be copied. The game's own copies are left out.
+    # Nothing has the database open here, so its files can be copied: with the log or journal that holds its
+    # latest changes. The game's own copies are left out.
     mapfile -t dbs < <(find "$SAVED" -maxdepth 1 -name '*.db' -not -name '*_backup_*')
-    mapfile -t files < <(printf '%s\n' "${dbs[@]}"; find "$SAVED" -maxdepth 1 -name '*.db-wal' -not -name '*_backup_*'
+    mapfile -t files < <(printf '%s\n' "${dbs[@]}"
+        find "$SAVED" -maxdepth 1 \( -name '*.db-wal' -o -name '*.db-journal' \) -not -name '*_backup_*'
         find "$SAVED/Config" "$MODS_DIR/modlist.txt" -type f 2>/dev/null)
-    # A damaged world must not push out the good backups.
-    if ! python3 -c '
+    # A damaged world must not push out the good backups, nor run with other content before someone looks at it.
+    if ! problem=$(python3 -c '
 import pathlib, sqlite3, sys
 for path in sys.argv[1:]:
-    uri = pathlib.Path(path).as_uri() + "?mode=ro"
-    if sqlite3.connect(uri, uri=True).execute("pragma quick_check(1)").fetchone()[0] != "ok": sys.exit(1)
-' "${dbs[@]}" 2>/dev/null; then
-        Log WARN "The world database has errors, so it was not backed up; earlier backups are kept"
-        return
+    try:
+        uri = pathlib.Path(path).as_uri() + "?mode=ro"
+        result = sqlite3.connect(uri, uri=True).execute("pragma quick_check(1)").fetchone()[0]
+    except sqlite3.Error as error:
+        result = str(error)
+    if result != "ok": sys.exit(f"{pathlib.Path(path).name}: {result}")
+' "${dbs[@]}" 2>&1); then
+        Log ERROR "The world database failed SQLite's check, so it is not started with the changed game or mods: $problem"
+        Log INFO "Earlier backups are kept. What to do: docs/troubleshooting.md, \"The world database failed\"."
+        return 1
     fi
-    mkdir -p "$BACKUPS"
+    mkdir -p "$BACKUPS" && rm -f "$new" || { Log ERROR "Cannot write to server-files/backups; not starting"; return 1; }
     size=$(find "${files[@]}" -printf '%s\n' | awk '{ n += $1 } END { printf "%.0f", n }')
     free=$(df --output=avail -B1 "$BACKUPS" | tail -n 1)
     if [ "$free" -lt $((size * 2)) ]; then
-        Log WARN "Not enough free disk space to back up the world ($((size / 1000000)) MB); earlier backups are kept"
-        return
+        Log ERROR "Backing up the world ($((size / 1000000)) MB) needs twice its size free, but $((free / 1000000)) MB are; not starting"
+        Log INFO "Earlier backups are kept. Free some disk space; the start is tried again."
+        return 1
     fi
     # The paths in it start at server-files, as in the backup command in docs/operations.md. The settings
-    # hold passwords, so only the owner can read it.
+    # hold passwords, so only the owner can read it. On disk, also its name, before the mark goes.
     if (umask 077; tar -C "${SERVER_FILES%/*}" -I 'gzip -1' -cf "$new" "${files[@]#"${SERVER_FILES%/*}/"}") \
-        && sync -f "$new" && mv "$new" "$BACKUPS/$name"; then
+        && sync -f "$new" && mv "$new" "$BACKUPS/$name" && sync -f "$BACKUPS/$name"; then
         rm -f "$BACKUP_DUE"
         find "$BACKUPS" -maxdepth 1 -name 'world-*.tar.gz' | sort -r | tail -n +4 | while IFS= read -r OLD; do rm -f "$OLD"; done
         Log OK "World backed up to server-files/backups/$name ($((size / 1000000)) MB, $((SECONDS - begin)) s)"
     else
         rm -f "$new"
-        Log WARN "The world could not be backed up; earlier backups are kept"
+        Log ERROR "The world could not be backed up; not starting with the changed game or mods"
+        Log INFO "Earlier backups are kept; the start is tried again."
+        return 1
     fi
 }
 
@@ -113,13 +144,13 @@ if [ "${UPDATE_ON_START:-true}" = "true" ]; then
     elif update_touched_files; then
         Log ERROR "Server download failed part-way, so the server files are incomplete; not starting them"
         Log INFO "The next try continues the download where it stopped."
-        exit "$RETRY_LATER"
+        exit 1
     elif [ -f "$EXEC" ]; then
         rm -f "$UPDATE_MARK"
         Log WARN "Server update failed; starting the files already installed"
     else
         Log ERROR "Server download failed and no server is installed"
-        exit "$RETRY_LATER"
+        exit 1
     fi
 else
     Log WARN "UPDATE_ON_START is set to false, skipping server update"
@@ -160,16 +191,35 @@ fi
 # The RCON section belongs to the container; the rest of Game.ini belongs to the
 # operator, so the keys are set in place instead of rewriting the file (the game
 # itself never writes the [RconPlugin] section).
-set_ini_value "$CONFIG_DIR/Game.ini" "RconPlugin" "RconEnabled" "1"
-set_ini_value "$CONFIG_DIR/Game.ini" "RconPlugin" "RconPassword" "${RCON_PASSWORD}"
-set_ini_value "$CONFIG_DIR/Game.ini" "RconPlugin" "RconPort" "${RCON_PORT}"
-
-if [ -n "${ADMIN_PASSWORD}" ]; then
-    set_ini_value "$CONFIG_DIR/ServerSettings.ini" "ServerSettings" "AdminPassword" "${ADMIN_PASSWORD}"
+# A setting that cannot be written would leave the old password working.
+if ! { set_ini_value "$CONFIG_DIR/Game.ini" "RconPlugin" "RconEnabled" "1" \
+    && set_ini_value "$CONFIG_DIR/Game.ini" "RconPlugin" "RconPassword" "${RCON_PASSWORD}" \
+    && set_ini_value "$CONFIG_DIR/Game.ini" "RconPlugin" "RconPort" "${RCON_PORT}" \
+    && { [ -z "${ADMIN_PASSWORD}" ] \
+        || set_ini_value "$CONFIG_DIR/ServerSettings.ini" "ServerSettings" "AdminPassword" "${ADMIN_PASSWORD}"; }; }; then
+    Log ERROR "Not starting: the server would keep its old RCON or admin settings"
+    exit 1
 fi
 
 has_pak() {
     [ -n "$(find "$1" -name "*.pak" -size +0 -print -quit 2>/dev/null)" ]
+}
+
+# The PAK files in mod folder $1 with their sizes, as recorded in its .paks when it was downloaded.
+paks() {
+    find "$1" -name '*.pak' -not -path '*/.DepotDownloader/*' -printf '%P %s\n' | sort
+}
+# True if mod folder $1 holds a finished download whose PAK files are all there, at their size. Checking
+# sizes costs no reading; damage that keeps the size is for -validate at the next download to find.
+# A folder from before .paks existed is recorded as it is, and checked from then on.
+mod_complete() {
+    local now
+    [ -s "$1/.updated" ] && has_pak "$1" && now=$(paks "$1") || return 1
+    if [ -e "$1/.paks" ]; then
+        [ "$now" = "$(cat "$1/.paks")" ]
+    else
+        echo "$now" > "$1/.paks" 2>/dev/null || true
+    fi
 }
 
 # Downloads mod $1, whose Workshop update time is $2 (empty if unknown). DepotDownloader patches files in
@@ -188,7 +238,7 @@ download_mod() {
     # DepotDownloader exits 0 for a Workshop ID it has nothing to download.
     has_pak "$target" || { Log ERROR "Mod $1: Steam has no PAK file for this Workshop ID"; return 1; }
     # On disk before it counts as complete: a power cut must not leave empty files behind the mark.
-    sync -f "$target"
+    sync -f "$target" && paks "$target" > "$target/.paks" || return 1
     rm -f "$target/.failed"
     if [ -n "$2" ] || [ ! -s "$target/.updated" ]; then
         echo "${2:-unknown}" > "$target/.updated" || return 1
@@ -231,9 +281,9 @@ if [ -n "${MODS}" ]; then
     for MOD_ID in "${MOD_IDS[@]}"; do
         MOD_DIR="$MODS_DIR/$MOD_ID"
         LATEST="${MOD_LATEST[$MOD_ID]:-}"
-        if [ -n "$LATEST" ] && [ "$LATEST" = "$(cat "$MOD_DIR/.updated" 2>/dev/null)" ] && has_pak "$MOD_DIR"; then
+        if [ -n "$LATEST" ] && [ "$LATEST" = "$(cat "$MOD_DIR/.updated" 2>/dev/null)" ] && mod_complete "$MOD_DIR"; then
             UNCHANGED=$((UNCHANGED + 1))
-        elif [ "$STEAM_DOWN" = true ] && [ -s "$MOD_DIR/.updated" ] && has_pak "$MOD_DIR"; then
+        elif [ "$STEAM_DOWN" = true ] && mod_complete "$MOD_DIR"; then
             KEPT=$((KEPT + 1))
         elif Log MODS "Downloading mod $MOD_ID" && download_mod "$MOD_ID" "$LATEST"; then
             UPDATED=$((UPDATED + 1))
@@ -242,7 +292,7 @@ if [ -n "${MODS}" ]; then
             # No update times and a failed download: Steam is out of reach, and each further try takes a minute.
             [ "${#MOD_LATEST[@]}" -gt 0 ] || STEAM_DOWN=true
             # A copy that was fully installed before is still used; a partial first download is not.
-            if [ -s "$MOD_DIR/.updated" ] && has_pak "$MOD_DIR"; then
+            if mod_complete "$MOD_DIR"; then
                 # The watchdog does not restart again for this same update.
                 echo "$LATEST" > "$MOD_DIR/.failed"
                 Log WARN "Mod $MOD_ID: using the copy already installed"
@@ -263,28 +313,31 @@ if [ -n "${MODS}" ]; then
         Log ERROR "$SUMMARY. Missing: ${MISSING[*]}"
         Log ERROR "Not starting: without a mod, this world could lose what that mod added to it"
         Log INFO "To play without a missing mod, remove its ID from MODS."
-        exit "$RETRY_LATER"
+        exit 1
     else
         Log WARN "$SUMMARY. Left out of modlist.txt: ${MISSING[*]}"
     fi
     # A list cut short by a full disk would load the world without its mods.
     if ! { [ "${#MODLIST[@]}" -eq 0 ] || printf '%s\n' "${MODLIST[@]}"; } > "$MODS_DIR/.modlist.new"; then
         Log ERROR "Cannot write the mod list; not starting without the mods"
-        exit "$RETRY_LATER"
+        exit 1
     fi
     cmp -s "$MODS_DIR/.modlist.new" "$MODS_DIR/modlist.txt" || need_backup
-    backup_world
+    backup_world || exit 1
     if ! mv -f "$MODS_DIR/.modlist.new" "$MODS_DIR/modlist.txt"; then
         Log ERROR "Cannot write modlist.txt; not starting without the mods"
-        exit "$RETRY_LATER"
+        exit 1
     fi
 else
     # MODS is the list the server loads, so an empty MODS means no mods. A list
     # left by an earlier run would keep those mods loaded, so it is removed.
     [ ! -s "$MODS_DIR/modlist.txt" ] || need_backup
-    backup_world
+    backup_world || exit 1
     if [ -e "$MODS_DIR/modlist.txt" ]; then
-        rm -f "$MODS_DIR/modlist.txt"
+        if ! rm -f "$MODS_DIR/modlist.txt"; then
+            Log ERROR "Cannot remove the mod list left by an earlier run; not starting with those mods"
+            exit 1
+        fi
         Log MODS "MODS is empty; removed the mod list left by an earlier run"
     fi
 fi
@@ -293,7 +346,7 @@ if [ ! -f "$EXEC" ]; then
     if [ "${UPDATE_ON_START:-true}" = "true" ]; then
         Log ERROR "Server files are incomplete: $EXEC is missing after the update."
         Log INFO "If server-files was installed by the other image variant, use that variant instead, or an empty folder."
-        exit "$RETRY_LATER"
+        exit 1
     else
         Log ERROR "Nothing to start: UPDATE_ON_START=false skips the download and no server is installed."
         Log INFO "Set UPDATE_ON_START=true for the first start. Docker restarts this container until it can start."
