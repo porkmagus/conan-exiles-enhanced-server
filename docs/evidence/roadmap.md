@@ -18,11 +18,11 @@ earlier audit tables are not milestone completion.
 | Milestone | Work package | Disposition | Evidence | Next |
 |---|---|---|---|---|
 | README redesign | done | verified complete | Owner approved 2026-12-14 ("beautiful"); PRs #11, #13 | Keep it; only factual or Compose-parity corrections |
-| M0 Audit and baseline | III, V | partial | [refinement-1/audit.md](refinement-1/audit.md), [refinement-3/verification.md](refinement-3/verification.md) | V: reproducible benchmark harness and baselines |
+| M0 Audit and baseline | III, V | implemented, verification pending | [refinement-1/audit.md](refinement-1/audit.md), [refinement-3/verification.md](refinement-3/verification.md), [refinement-5/benchmarks.md](refinement-5/benchmarks.md): harness in `bench/`, Wine baselines | Native real-game baselines |
 | M1 Reliability | III | verified complete | [refinement-3/verification.md](refinement-3/verification.md); CI passed on PR #19 and on `main` | Waived items listed under Decisions |
 | M2 Operational visual UX | IV | implemented, verification pending | [refinement-4/verification.md](refinement-4/verification.md): HamCult palette, one result form per step, real before and after captures; owner approved, 2026-12-15 | Arcane viewer |
-| M3 Startup and restart performance | V | partial | [refinement-1/benchmarks.md](refinement-1/benchmarks.md): no verified start speed-up | V |
-| M4 Workshop efficiency | V | partial | One Workshop request, unchanged mods skipped (refinement 1) | V: staging cost measurements |
+| M3 Startup and restart performance | V | partial | [refinement-5/benchmarks.md](refinement-5/benchmarks.md): profiled; no start speed-up found to claim; weekly image pull 734 to 18 MB (Wine) | Native pairs; CI timings from the PR |
+| M4 Workshop efficiency | V | implemented, verification pending | [refinement-5/benchmarks.md](refinement-5/benchmarks.md): changed mods fetched four at a time (4.3× on small mods, ~16% on the 20-mod install); staging cost measured | Owner review of the disk trade-off (5.4 GB peak instead of 1.8 GB on the 20-mod fixture) |
 | M5 World protection | III.1, VI | partial | Pre-change backups now block a launch without one (III) | VI: protection during play |
 | M6 Deployment simplification | VII | partial | One Compose file, README quick start | VII |
 | M7 Security, distribution, CI | VIII | partial | PR #18 open (SECURITY.md, manual dispatch) | VIII |
@@ -47,7 +47,7 @@ Details, tests and results: [refinement-3/verification.md](refinement-3/verifica
 | Package | Disposition | First step | Depends on |
 |---|---|---|---|
 | IV Operational aesthetics | implemented, verification pending | Owner approved the design, 2026-12-15 ([refinement-4/verification.md](refinement-4/verification.md)); left: a look at the Arcane viewer | Owner's Arcane |
-| V Performance engineering | not started | Benchmark harness outside the image; vanilla and 20-mod workloads; alternating order | |
+| V Performance engineering | implemented, verification pending | [refinement-5/benchmarks.md](refinement-5/benchmarks.md); outstanding measurements listed there | Owner review |
 | VI Storage and recovery | not started | Measure SQLite's online backup on a WAL world under load | III merged |
 | VII Simplicity and architecture | not started | Post-fix review of state, defaults and helpers | III to VI |
 | VIII Distribution, security, integration | not started | Check GHCR digests, first scheduled run, PR #18 status | PR #18 |
