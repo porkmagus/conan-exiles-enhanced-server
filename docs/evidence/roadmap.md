@@ -18,7 +18,7 @@ earlier audit tables are not milestone completion.
 |---|---|---|---|---|
 | README redesign | done | verified complete | Owner approved 2026-12-14 ("beautiful"); PRs #11, #13 | Keep it; only factual or Compose-parity corrections |
 | M0 Audit and baseline | III, V | partial | [refinement-1/audit.md](refinement-1/audit.md), [refinement-3/verification.md](refinement-3/verification.md) | V: reproducible benchmark harness and baselines |
-| M1 Reliability | III | implemented, verification pending | [refinement-3/verification.md](refinement-3/verification.md) | CI on the pull request; owner's decision on the backup policy |
+| M1 Reliability | III | implemented, verification pending | [refinement-3/verification.md](refinement-3/verification.md) | CI on the pull request |
 | M2 Operational visual UX | IV | partial | Log volume, `[READY]`, summaries (refinement 1). No design pass on the runtime output yet | IV after the III gate |
 | M3 Startup and restart performance | V | partial | [refinement-1/benchmarks.md](refinement-1/benchmarks.md): no verified start speed-up | V |
 | M4 Workshop efficiency | V | partial | One Workshop request, unchanged mods skipped (refinement 1) | V: staging cost, multi-PAK and 46-mod measurements |
@@ -34,7 +34,7 @@ Details, tests and results: [refinement-3/verification.md](refinement-3/verifica
 
 | Requirement | Disposition | Open |
 |---|---|---|
-| III.1 Backup contract and failure paths | implemented, verification pending | Owner decision below; power loss is reasoned, not simulated; a mature world is untested |
+| III.1 Backup contract and failure paths | implemented, verification pending | Power loss is reasoned, not simulated; a mature world is untested |
 | III.2 Restart and wait state machine | implemented, verification pending | An out-of-memory kill during a download is covered by reading only |
 | III.3 Mod integrity and transactions | implemented, verification pending | No real multi-PAK mod tested (stand-in only); mods installed before this change are trusted as found |
 | III.4 Readiness protocol | implemented, verification pending | The real game never sent a challenge, so that path is stand-in only |
@@ -47,7 +47,7 @@ Details, tests and results: [refinement-3/verification.md](refinement-3/verifica
 |---|---|---|---|
 | IV Operational aesthetics | not started | Capture real before-output for each lifecycle phase; propose the palette for the runtime log | III merged; owner's visual approval needs real screenshots |
 | V Performance engineering | not started | Benchmark harness outside the image; vanilla and 20-mod workloads; alternating order | Approved 46-mod list for that workload only |
-| VI Storage and recovery | not started | Measure SQLite's online backup on a WAL world under load | III.1 policy decision |
+| VI Storage and recovery | not started | Measure SQLite's online backup on a WAL world under load | III merged |
 | VII Simplicity and architecture | not started | Post-fix review of state, defaults and helpers | III to VI |
 | VIII Distribution, security, integration | not started | Check GHCR digests, first scheduled run, PR #18 status | PR #18 |
 | IX Comparative acceptance | not started | | All of the above |
@@ -60,4 +60,4 @@ Details, tests and results: [refinement-3/verification.md](refinement-3/verifica
 | Real Steam game update | Owner-approved waiver: "we aren't doing the game update one" | Owner, 2026-12-14 |
 | `-validate` on every start | Kept (about 15 s) | Owner, 2026-12-14, refinement-1/audit.md |
 | World backups before changed content | The owner approved building them ("take care of those remaining items", after a list that named them). Skipping them on low disk or a damaged database was the engineer's design, recorded in refinement-1/audit.md under "Decided by the owner"; the owner did not choose it explicitly | Session record, 2026-12-14 |
-| A backup that cannot be made stops the launch (III.1) | **Awaiting the owner.** Implemented on the branch; the alternative is to revert to warn-and-start | This change |
+| A backup that cannot be made stops the launch (III.1) | Kept, provided the log says which of the ways on the operator must take; it lists them, numbered | Owner, 2026-12-14 |

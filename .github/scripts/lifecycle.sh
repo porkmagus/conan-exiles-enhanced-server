@@ -255,8 +255,10 @@ EOF
       start MODS=111; backups 1 || return 1
       # Each failure below: not started with the changed list, nothing left half-written, the mark and the
       # good backup kept. No space, then tar, sync and the rename fail.
+      # The log gives the ways on: a fix, or starting once without the backup.
       kept() { not_started && [ "$(find "$BACKUPS" -type f | wc -l)" = 1 ] && [ -e "$SAVED/.backup-due" ] \
-        && [ "$(cat "$MODS_DIR/modlist.txt")" = '*111\mod111.pak' ]; }
+        && [ "$(cat "$MODS_DIR/modlist.txt")" = '*111\mod111.pak' ] && grep -q 'INFO.*To go on, do one of these' <<<"$out" \
+        && grep -q 'INFO.*1\. ' <<<"$out" && grep -q 'INFO.*2\. .*Saved/.start-without-backup' <<<"$out"; }
       printf '#!/bin/bash\necho Avail; echo 10\n' > /tmp/fakenet/df
       printf '#!/bin/bash\nfor a; do [ "$p" != -cf ] || echo HALF > "$a"; p=$a; done; exit 1\n' > /tmp/fakenet/tar
       printf '#!/bin/bash\n[[ "$*" != *backups* ]] || exit 1; exec /bin/sync "$@"\n' > /tmp/fakenet/sync
@@ -267,10 +269,16 @@ EOF
       done
       # A damaged database: not started, named, the good backup kept.
       cp "$SAVED/game_0.db" /tmp/good.db; printf 'SQLite format 3 damaged' > "$SAVED/game_0.db"
-      start MODS=111,222; kept && grep -q 'ERROR.*failed SQLite.*game_0.db' <<<"$out" || return 1
-      cp /tmp/good.db "$SAVED/game_0.db"
-      # Once the world is fine, the start makes the backup and goes on.
-      start MODS=111,222; backups 2 && [ ! -e "$SAVED/.backup-due" ] && [ "$(wc -l < "$MODS_DIR/modlist.txt")" = 2 ] ;;
+      start MODS=111,222; kept && grep -q 'ERROR.*failed SQLite.*game_0.db' <<<"$out" && grep -q 'INFO.*1\. Restore the newest backup' <<<"$out" || return 1
+      # The second way: the operator keeps a copy and asks for one start without the backup.
+      touch "$SAVED/.start-without-backup"; start MODS=111,222
+      [ $rc = 0 ] && grep -q 'WARN.*without a backup this once' <<<"$out" && [ "$(find "$BACKUPS" -type f | wc -l)" = 1 ] \
+        && [ ! -e "$SAVED/.start-without-backup" ] && [ ! -e "$SAVED/.backup-due" ] || return 1
+      # Once the world is fine, a change is backed up again.
+      cp /tmp/good.db "$SAVED/game_0.db"; start MODS=111; backups 2 && [ ! -e "$SAVED/.backup-due" ] || return 1
+      # A request left behind when no backup was due is used up, and does not skip a later one.
+      touch "$SAVED/.start-without-backup"; start MODS=111; [ ! -e "$SAVED/.start-without-backup" ] || return 1
+      start MODS=111,222; backups 3 ;;
     backup-of-a-killed-update-and-wal-world)
       # Killed after the game download finished, before it marked the world for a backup.
       start; wal_world || return 1

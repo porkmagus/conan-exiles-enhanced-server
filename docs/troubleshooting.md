@@ -22,11 +22,13 @@ Start with `docker compose logs` and look for `[WARN]` and `[ERROR]` lines.
 
 ## The world is not started with the changed game or mods
 
-Before a world first runs with updated game files or other mods, the container backs it up (see [Data and backups](operations.md#data-and-backups)). If it cannot, the world does not run, earlier backups are kept, and the start is tried again after a wait.
+Before a world first runs with updated game files or other mods, the container backs it up (see [Data and backups](operations.md#data-and-backups)). If it cannot, the world does not run, earlier backups are kept, and the start is tried again after a wait. The log says why and lists the ways on; do one, then restart the container:
 
-- **`needs twice its size free`**: free disk space, then restart the container.
-- **`could not be backed up`** or **`Cannot write`**: the disk is full or `server-files` belongs to another user; see [Permission denied](#permission-denied-on-server-files).
-- **`The world database failed SQLite's check`**: the database was damaged before this start, for example by a full disk or a restore that mixed files. Restore the newest backup with the commands in [Data and backups](operations.md#data-and-backups). To run this world as it is instead, copy `ConanSandbox/Saved` somewhere safe yourself, then delete `ConanSandbox/Saved/.backup-due` and restart.
+1. Fix the cause the `[ERROR]` line names:
+   - **`needs twice its size free`**: free the space the log gives, for example by moving old backups out of `server-files/backups`.
+   - **`could not be backed up`** or **`Cannot write`**: the disk is full or `server-files` belongs to another user; see [Permission denied](#permission-denied-on-server-files).
+   - **`The world database failed SQLite's check`**: the database was damaged before this start, for example by a full disk or a restore that mixed files. Restore the newest backup with the commands in [Data and backups](operations.md#data-and-backups).
+2. Or start once without the backup: copy `server-files/ConanSandbox/Saved` somewhere safe yourself, then create an empty file `server-files/ConanSandbox/Saved/.start-without-backup`. The next start uses it up, whether or not a backup was due.
 
 ## Server not in the browser or can't be joined
 

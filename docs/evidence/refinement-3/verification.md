@@ -20,7 +20,7 @@ Kinds of evidence: **stand-in** (a script plays the game, DepotDownloader or a f
 
 | # | Finding | Kind | Change | Test | Baseline | Candidate |
 |---|---|---|---|---|---|---|
-| 1 | A due backup that failed (too little space, `tar`, `sync` or rename failed, damaged database) gave a `[WARN]` and the world ran with the changed game files or mods without a backup | Reproduced; policy | The world does not run with changed content until the backup exists: the start stops with an `[ERROR]` naming the cause, keeps the mark and earlier backups, and is tried again after the wait. **Owner decision requested**, see below | `backup-survives-failures` (stand-in `df`, `tar`, `sync`, `mv`, damaged file) | fails | passes |
+| 1 | A due backup that failed (too little space, `tar`, `sync` or rename failed, damaged database) gave a `[WARN]` and the world ran with the changed game files or mods without a backup | Reproduced; policy | The world does not run with changed content until the backup exists: the start stops with an `[ERROR]` naming the cause, keeps the mark and earlier backups, and is tried again after the wait; the log lists the ways on. Kept by the owner, see the gate | `backup-survives-failures` (stand-in `df`, `tar`, `sync`, `mv`, damaged file) | fails | passes |
 | 2 | If the mark could not be written, the change went ahead with no backup. After a game download the update mark was then deleted too, so no later start knew | Reproduced | Stops the start; the update mark stays, so the next start backs up | `mark-that-cannot-be-written-stops-the-start` | fails | passes |
 | 3 | A half-written `.new` archive from a killed backup counted against the free space of the next try | Reading | Removed before the space check | none | | |
 | 4 | The archive's rename was not on disk before the mark was removed | Reading; power loss not simulated | `sync -f` after the rename | none | | |
@@ -134,11 +134,14 @@ Candidate image, Wine unless stated, real Steam and Workshop, nothing shortened.
 **Partial.** The findings above are implemented and tested on both images, and the new tests fail on the
 baseline where a test was feasible. Open before III can close:
 
-1. **The owner's decision on finding 1.** Refinement 1 recorded the warn-and-start behaviour under
+1. **Finding 1, the backup policy.** Refinement 1 recorded the warn-and-start behaviour under
    "Decided by the owner"; the owner approved building backups, not skipping them. The candidate stops the
-   start instead. The alternative is to keep warn-and-start. A damaged database also stops the start; the
-   operator then restores a backup, or keeps the world by copying it and deleting `Saved/.backup-due`
-   (documented in `docs/troubleshooting.md`).
+   start instead. **Decided by the owner, 2026-12-14:** keep it, as long as the log makes clear which of the
+   ways on the operator has to take. Each stop now prints them, numbered: the fix for its cause, or a copy of
+   the world and an empty `Saved/.start-without-backup`, which the next start uses up (tested in
+   `backup-survives-failures`, also that a leftover request cannot skip a later backup). Deleting
+   `Saved/.backup-due`, the way first documented, did not work after a mod list change, which marks the
+   world again.
 2. CI on the pull request, once the owner wants it pushed.
 3. Not tested: a mature world, a 46-mod list, power loss, an out-of-memory kill, a real multi-PAK mod,
    rootless mappings, a challenge from a real server.

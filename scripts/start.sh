@@ -53,14 +53,30 @@ fi
 # fails in between still makes the backup. Game files and mods are not in it: Steam has only their latest.
 BACKUP_DUE="$SAVED/.backup-due"
 BACKUPS="$SERVER_FILES/backups"
+# The operator's way to start once without the backup, after keeping a copy of the world themselves.
+SKIP_BACKUP="$SAVED/.start-without-backup"
 need_backup() {
     world_exists || return 0
     touch "$BACKUP_DUE" && return
     Log ERROR "Cannot write ConanSandbox/Saved/.backup-due, so the world could not be backed up; not starting"
+    Log INFO "To go on: make sure the disk is not full and server-files belongs to PUID:PGID (${PUID}:${PGID}), then restart the container."
     exit 1
 }
+# Says how to go on when the backup cannot be made. $1 is the first way.
+backup_ways() {
+    Log INFO "The world stays stopped and earlier backups are kept. To go on, do one of these, then restart the container:"
+    Log INFO "1. $1"
+    Log INFO "2. Copy server-files/ConanSandbox/Saved somewhere safe yourself, then create an empty file server-files/ConanSandbox/Saved/${SKIP_BACKUP##*/} to start once without this backup."
+}
 backup_world() {
+    local skip=
+    # It counts for this start only, also if no backup is due, so that it cannot skip a later one.
+    if [ -e "$SKIP_BACKUP" ] && rm -f "$SKIP_BACKUP"; then skip=1; fi
     if [ ! -e "$BACKUP_DUE" ] || ! world_exists; then return; fi
+    if [ -n "$skip" ] && rm -f "$BACKUP_DUE"; then
+        Log WARN "Starting without a backup this once, as ConanSandbox/Saved/${SKIP_BACKUP##*/} asked"
+        return
+    fi
     local begin=$SECONDS name size free new problem
     local -a files dbs
     name="world-$(date -u +%Y%m%d-%H%M%S).tar.gz"
@@ -84,15 +100,19 @@ for path in sys.argv[1:]:
     if result != "ok": sys.exit(f"{pathlib.Path(path).name}: {result}")
 ' "${dbs[@]}" 2>&1); then
         Log ERROR "The world database failed SQLite's check, so it is not started with the changed game or mods: $problem"
-        Log INFO "Earlier backups are kept. What to do: docs/troubleshooting.md, \"The world database failed\"."
+        backup_ways "Restore the newest backup from server-files/backups, as docs/operations.md (Data and backups) shows."
         return 1
     fi
-    mkdir -p "$BACKUPS" && rm -f "$new" || { Log ERROR "Cannot write to server-files/backups; not starting"; return 1; }
+    if ! { mkdir -p "$BACKUPS" && rm -f "$new"; }; then
+        Log ERROR "Cannot write to server-files/backups, so the world could not be backed up; not starting"
+        backup_ways "Make sure server-files belongs to PUID:PGID (${PUID}:${PGID})."
+        return 1
+    fi
     size=$(find "${files[@]}" -printf '%s\n' | awk '{ n += $1 } END { printf "%.0f", n }')
     free=$(df --output=avail -B1 "$BACKUPS" | tail -n 1)
     if [ "$free" -lt $((size * 2)) ]; then
         Log ERROR "Backing up the world ($((size / 1000000)) MB) needs twice its size free, but $((free / 1000000)) MB are; not starting"
-        Log INFO "Earlier backups are kept. Free some disk space; the start is tried again."
+        backup_ways "Free at least $(((size * 2 - free) / 1000000 + 1)) MB on the disk of server-files, for example by moving old backups out of server-files/backups."
         return 1
     fi
     # The paths in it start at server-files, as in the backup command in docs/operations.md. The settings
@@ -105,7 +125,7 @@ for path in sys.argv[1:]:
     else
         rm -f "$new"
         Log ERROR "The world could not be backed up; not starting with the changed game or mods"
-        Log INFO "Earlier backups are kept; the start is tried again."
+        backup_ways "Make sure the disk is not full and server-files belongs to PUID:PGID (${PUID}:${PGID})."
         return 1
     fi
 }
