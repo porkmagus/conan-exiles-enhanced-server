@@ -79,6 +79,7 @@ jobs:
           build-args: |
             WINE=${{ matrix.wine }}
             OS_UPDATES_WEEK=${{ steps.now.outputs.week }}
+            REVISION=${{ github.sha }}
           tags: ${{ env.IMAGE }}:${{ matrix.variant }}-tested
           labels: |
             org.opencontainers.image.description=${{ matrix.description }}

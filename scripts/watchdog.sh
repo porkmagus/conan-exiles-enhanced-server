@@ -31,7 +31,7 @@ server_is_empty() {
 }
 
 restart_server() {
-  GAME_IS_LOGGING=1 Log RESTART "Restarting server: $1"
+  GAME_IS_LOGGING=1 Log RESTART "Restarting: $1"
   shutdown_server
   exit 0
 }
@@ -58,6 +58,7 @@ while true; do
   sleep 600
 
   if [ "${MOD_UPDATE_RESTART}" = "true" ] && mods_have_updates; then
+    GAME_IS_LOGGING=1 Log RESTART "A mod has an update on Steam; restarting in $(plural "${RESTART_WARNING_MINUTES}" minute)${RCON_PASSWORD:+, with warnings in game}"
     for MINUTES in $(seq "${RESTART_WARNING_MINUTES}" -1 1); do
       rcon_command "broadcast Server restarting in $MINUTES minute(s) for a mod update"
       sleep 60
@@ -66,6 +67,6 @@ while true; do
   fi
 
   if [ "${RESTART_INTERVAL_HOURS}" -gt 0 ] && [ "$SECONDS" -ge $((RESTART_INTERVAL_HOURS * 3600)) ] && server_is_empty; then
-    restart_server "scheduled restart"
+    restart_server "scheduled restart, nobody is online"
   fi
 done

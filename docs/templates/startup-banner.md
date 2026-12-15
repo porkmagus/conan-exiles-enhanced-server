@@ -9,23 +9,27 @@ Every HamCult game-server image prints the same startup identity once per contai
    prefix, filter or repeat it, and do not add the website again: the asset already carries it.
    It is copied into the image once, at `/branding`.
 2. The game title (for example `Conan Exiles Enhanced Dedicated Server`).
-3. One line with the real runtime: `<OS PRETTY_NAME> · <uname -m> · <runtime>`. The runtime is
-   `native Linux`, or the output of `wine --version` for Wine images. Never hard-code a version.
+3. One line with the real runtime and image: `<OS PRETTY_NAME> · <uname -m> · <runtime> · image <commit>`.
+   The runtime is `native Linux`, or the output of `wine --version` for Wine images. The commit is the
+   first 7 characters of `/etc/hamcult-revision`, written from the `REVISION` build argument; without
+   one it reads `local build`. Never hard-code a version.
 4. A blank line.
 
 ## Colour
 
 - Plain UTF-8 text by default, and always in non-TTY output (`docker logs`).
-- On a terminal (`-t 1`, `TERM` not `dumb`, `NO_COLOR` unset) the whole asset is wrapped in amber `#D6A64C`:
-  24-bit `38;2;214;166;76` when `COLORTERM` is `truecolor` or `24bit`, else 256-colour `38;5;179`
-  when `TERM` contains `256color`, else uncoloured.
+- On a terminal (`-t 1`, `TERM` not `dumb`, `NO_COLOR` unset) the accent is HamCult hot pink `#E34C86`:
+  24-bit `38;2;227;76;134` when `COLORTERM` is `truecolor` or `24bit`, else 256-colour `38;5;168`
+  when `TERM` contains `256color`, else basic magenta `35`. The whole asset is wrapped in it, the game
+  title is bold in it, and the runtime line is dim (`2`).
 - No forced TTY, cursor movement, screen clearing or borders.
 
 ## Log lines
 
 `[TAG]` padded to 8 columns, a space, then the message printed literally (`printf '%s'`, never as a
-format string). Tags: `INIT`, `UPDATE`, `MODS`, `START`, `READY`, `STOP`, `RESTART` (cyan), `OK` (green, shown as
-`[ OK ]`), `WARN` (yellow), `ERROR` (red), `INFO` (plain). Never print secrets.
+format string). Tags: `INIT`, `UPDATE`, `MODS`, `BACKUP`, `START`, `STOP`, `RESTART` (bold accent), `OK` (bold
+green, shown as `[ OK ]`), `READY` (bold green), `WARN` (bold yellow), `ERROR` (bold red), `INFO` (plain).
+A finished step reads `<what> · <facts> · <seconds> s`. Never print secrets.
 
 ## Reference implementation
 

@@ -91,7 +91,7 @@ bytes. `healthy` still means only that the server answers queries, not that play
 | 23 | A world the server user cannot write (the folder or a `*.db*` file) was started; the game could not save | Reproduced, run as the server user | Refused, naming the file. Settings files are left out of the check: some operators make them read-only, and that still starts (tested) | `unwritable-world-is-not-started` | fails | passes |
 | 24 | When `crudini` could not write `Game.ini` or `ServerSettings.ini`, the server started with the old RCON or admin password | Reproduced | Refused, naming the file. The operator's file is not changed | `unreadable-ini-is-not-started` | fails | passes |
 
-Unchanged on purpose: `PUID=0` is accepted (rootless Docker, Podman; not retested here); `find … -exec
+Unchanged on purpose: `PUID=0` is accepted, as before (rootless Docker and Podman are outside the project's scope and not tested); `find … -exec
 chown -h` does not follow symbolic links; an owner change that fails is a `[WARN]`, and finding 23 now
 stops the start when it matters.
 
@@ -131,8 +131,8 @@ Candidate image, Wine unless stated, real Steam and Workshop, nothing shortened.
 
 ## Gate
 
-**Partial.** The findings above are implemented and tested on both images, and the new tests fail on the
-baseline where a test was feasible. Open before III can close:
+**Pass.** The findings above are implemented and tested on both images, the new tests fail on the baseline
+where a test was feasible, and every remaining criterion is met or waived by the owner:
 
 1. **Finding 1, the backup policy.** Refinement 1 recorded the warn-and-start behaviour under
    "Decided by the owner"; the owner approved building backups, not skipping them. The candidate stops the
@@ -142,6 +142,8 @@ baseline where a test was feasible. Open before III can close:
    `backup-survives-failures`, also that a leftover request cannot skip a later backup). Deleting
    `Saved/.backup-due`, the way first documented, did not work after a mod list change, which marks the
    world again.
-2. CI on the pull request, once the owner wants it pushed.
-3. Not tested: a mature world, a 46-mod list, power loss, an out-of-memory kill, a real multi-PAK mod,
-   rootless mappings, a challenge from a real server.
+2. CI passed on PR #19 and on `main`, which published `:wine-20261215-514c2cd` and
+   `:native-20261215-514c2cd`.
+3. Owner-approved waiver, 2026-12-14: a mature world, a 46-mod list, power loss, an out-of-memory kill and
+   a real multi-PAK mod are out of scope, and so are rootless Docker and Podman. A challenge from a real
+   server cannot be tested, because the real game never sends one; the stand-in covers it.
