@@ -18,7 +18,7 @@ earlier audit tables are not milestone completion.
 |---|---|---|---|---|
 | README redesign | done | verified complete | Owner approved 2026-12-14 ("beautiful"); PRs #11, #13 | Keep it; only factual or Compose-parity corrections |
 | M0 Audit and baseline | III, V | partial | [refinement-1/audit.md](refinement-1/audit.md), [refinement-3/verification.md](refinement-3/verification.md) | V: reproducible benchmark harness and baselines |
-| M1 Reliability | III | implemented, verification pending | [refinement-3/verification.md](refinement-3/verification.md); CI passed on PR #19 and on `main` | Rootless mappings |
+| M1 Reliability | III | verified complete | [refinement-3/verification.md](refinement-3/verification.md); CI passed on PR #19 and on `main` | Waived items listed under Decisions |
 | M2 Operational visual UX | IV | partial | Log volume, `[READY]`, summaries (refinement 1). No design pass on the runtime output yet | IV after the III gate |
 | M3 Startup and restart performance | V | partial | [refinement-1/benchmarks.md](refinement-1/benchmarks.md): no verified start speed-up | V |
 | M4 Workshop efficiency | V | partial | One Workshop request, unchanged mods skipped (refinement 1) | V: staging cost measurements |
@@ -37,9 +37,9 @@ Details, tests and results: [refinement-3/verification.md](refinement-3/verifica
 | III.1 Backup contract and failure paths | verified complete | Power loss and a mature world: owner-approved waiver, 2026-12-14 |
 | III.2 Restart and wait state machine | verified complete | An out-of-memory kill: owner-approved waiver, 2026-12-14 |
 | III.3 Mod integrity and transactions | verified complete | A real multi-PAK mod and the 46-mod list: owner-approved waiver, 2026-12-14. Known limit: mods installed before this change are trusted as found |
-| III.4 Readiness protocol | implemented, verification pending | The real game never sent a challenge, so that path is stand-in only |
-| III.5 Configuration and permissions | implemented, verification pending | Rootless Docker and Podman mappings not retested |
-| III gate | partial | See the gate in the verification file |
+| III.4 Readiness protocol | verified complete | The real game never sends a challenge, so that path can only be tested with a stand-in (it is) |
+| III.5 Configuration and permissions | verified complete | Rootless Docker and Podman: outside the project's scope (owner, 2026-12-14) |
+| III gate | pass | See the gate in the verification file |
 
 ## Refinement IV to IX
 
@@ -59,6 +59,7 @@ Details, tests and results: [refinement-3/verification.md](refinement-3/verifica
 | Seven-day run | Owner-approved waiver as an engineering test: "that 7 day one will get done naturally by me" | Owner, 2026-12-14 |
 | Real Steam game update | Owner-approved waiver: "we aren't doing the game update one" | Owner, 2026-12-14 |
 | The 46-mod list, a mature world, power loss, an out-of-memory kill, a real multi-PAK mod | Owner-approved waiver: removed from the program's tests and benchmarks ("i dont want those here") | Owner, 2026-12-14 |
+| Rootless Docker and Podman | Owner-approved waiver: outside the project's scope | Owner, 2026-12-14 |
 | `-validate` on every start | Kept (about 15 s) | Owner, 2026-12-14, refinement-1/audit.md |
 | World backups before changed content | The owner approved building them ("take care of those remaining items", after a list that named them). Skipping them on low disk or a damaged database was the engineer's design, recorded in refinement-1/audit.md under "Decided by the owner"; the owner did not choose it explicitly | Session record, 2026-12-14 |
 | A backup that cannot be made stops the launch (III.1) | Kept, provided the log says which of the ways on the operator must take; it lists them, numbered | Owner, 2026-12-14 |
