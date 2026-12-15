@@ -8,6 +8,10 @@ VARIANT=$2
 WINE_VERSION=11.0.0.0~resolute-1
 
 run() { docker run --rm --entrypoint bash "$IMAGE" -c "$1"; }
+# A start that fails waits before it ends (1 minute the first time); this stand-in sleep skips that wait.
+nowait=$(mktemp -d); trap 'rm -rf "$nowait"' EXIT
+printf '#!/bin/bash\ncase $1 in *m) ;; *) exec /bin/sleep "$@" ;; esac\n' > "$nowait/sleep"; chmod 755 "$nowait" "$nowait/sleep"
+nowait=(-v "$nowait/sleep:/usr/local/bin/sleep:ro")
 
 echo "== Base system"
 run 'set -e; . /etc/os-release; test "$VERSION_ID" = "26.04"; test "$(dpkg --print-architecture)" = amd64
@@ -43,7 +47,7 @@ else
 fi
 
 echo "== The steam user cannot change the scripts root runs, also after a start"
-run 'set -e; dir=$PWD; test -x "$dir/init.sh"
+docker run --rm "${nowait[@]}" --entrypoint bash "$IMAGE" -c 'set -e; dir=$PWD; test -x "$dir/init.sh"
      PUID=1000 PGID=1000 UPDATE_ON_START=false "$dir/init.sh" > /dev/null 2>&1 || true
      for path in "$dir"/*.sh; do
        while [ "$path" != / ]; do
@@ -56,19 +60,23 @@ echo "== Startup banner: the approved asset is in the image, once, byte for byte
 asset="$(dirname "$0")/../../scripts/branding"
 test "$(docker run --rm --entrypoint sha256sum "$IMAGE" /branding | cut -d' ' -f1)" = "$(sha256sum "$asset" | cut -d' ' -f1)"
 test "$(docker run --rm --entrypoint find "$IMAGE" / -xdev -name branding -not -path '/proc/*' | wc -l)" = 1
-banner=$(docker run --rm -e PUID=1000 -e PGID=1000 -e UPDATE_ON_START=false "$IMAGE" 2>&1 | head -n 30 || true)
+banner=$(docker run --rm "${nowait[@]}" -e PUID=1000 -e PGID=1000 -e UPDATE_ON_START=false "$IMAGE" 2>&1 | head -n 30 || true)
 printf '%s\n' "$banner" | head -n "$(wc -l < "$asset")" | cmp - "$asset"
 test "$(printf '%s\n' "$banner" | grep -c 'HAMCULT DEDICATED SERVERS')" = 1
 grep -q "Conan Exiles Enhanced Dedicated Server" <<< "$banner"
 if [ "$VARIANT" = "wine" ]; then grep -q " · wine-" <<< "$banner"; else grep -q " · native Linux" <<< "$banner"; fi
 if grep -q "$(printf '\033')" <<< "$banner"; then echo "escape bytes in a non-TTY banner" >&2; exit 1; fi
 
-echo "== A2S healthcheck: healthy only when a Steam server info reply arrives"
+echo "== A2S healthcheck: healthy only when a complete Steam server info reply arrives"
 # The stand-in answers the first query with each reply given, in turn, and a challenge has to be repeated.
+# "info" is the reply of the real game under Wine (2026-12-14, build of that day, server name changed by nobody).
 # This proves the reply is one, not that a player can join or that the server browser lists it.
 run 'set -e
      export QUERY_PORT=27099
      check=/usr/local/lib/conan-server/healthcheck.sh
+     if $check > /tmp/before; then echo "healthy before the game was started" >&2; exit 1; fi
+     grep -q "has not been started" /tmp/before
+     touch /tmp/launched
      if $check 2>/dev/null; then echo "healthy with nothing listening" >&2; exit 1; fi
      cat > /tmp/a2s.py <<"PY"
 import socket, sys
@@ -80,18 +88,21 @@ def expect(data):
     got, peer = sock.recvfrom(1024)
     if got != data: sys.exit(f"unexpected query {got}")
     return peer
-info = b"\xff\xff\xff\xffI\x11cee-smoke-stub\x00"
+info = bytes.fromhex("ffffffff49026365652d723320646973706f7361626c65207465737400436f6e616e53616e64626f780000"
+                     "436f6e616e204578696c6573000000002800647700000081611e44ba060000000000")
 challenge = b"\n\x00\xff\x01"
 sock.sendto(info, expect(query))
 sock.sendto(b"\xff\xff\xff\xffA" + challenge, expect(query))
 sock.sendto(info, expect(query + challenge))
-for reply in b"\xff", b"hello", b"\xff\xff\xff\xffD\x00": sock.sendto(reply, expect(query))
+# One byte, text, another type, an info reply cut off in its strings and before its version ends, a short challenge.
+for reply in b"\xff", b"hello", b"\xff\xff\xff\xffD\x00", info[:44], info[:65], b"\xff\xff\xff\xffA\x01\x02":
+    sock.sendto(reply, expect(query))
 expect(query)  # no reply
 PY
      python3 /tmp/a2s.py > /tmp/a2s.out & stub=$!
      until grep -q up /tmp/a2s.out; do sleep 0.1; done
      $check; $check
-     for bad in one-byte text wrong-type no-reply; do
+     for bad in one-byte text wrong-type cut-in-strings cut-in-version short-challenge no-reply; do
        if $check 2>/dev/null; then echo "healthy after a bad reply: $bad" >&2; exit 1; fi
      done
      wait $stub'
@@ -125,7 +136,7 @@ echo old > "$conf/LinuxServer/Engine.ini"; echo new > "$conf/WindowsServer/Engin
 echo new > "$conf/LinuxServer/Input.ini"; echo old > "$conf/WindowsServer/Input.ini"; touch -d '1 hour ago' "$conf/WindowsServer/Input.ini"
 printf 'stale\n' > "$dir/ConanSandbox/Mods/modlist.txt"
 set +e
-out=$(docker run --rm -e PUID=1234 -e PGID=2345 -e UPDATE_ON_START=false -e RCON_PASSWORD=pw -e RCON_PORT=25599 -e ADMIN_PASSWORD=adm \
+out=$(docker run --rm "${nowait[@]}" -e PUID=1234 -e PGID=2345 -e UPDATE_ON_START=false -e RCON_PASSWORD=pw -e RCON_PORT=25599 -e ADMIN_PASSWORD=adm \
     -v "$dir:/home/steam/server-files" "$IMAGE" 2>&1)
 rc=$?
 set -e
@@ -145,7 +156,7 @@ test ! -e "$dir/ConanSandbox/Mods/modlist.txt"
 test "$(docker run --rm -v "$dir:/d" --entrypoint stat "$IMAGE" -c %u:%g /d/steam_appid.txt)" = 1234:2345
 # A start leaves files that already have the right owner alone (chown would change their ctime).
 before=$(stat -c %z "$dir/ConanSandbox/Mods")
-docker run --rm -e PUID=1234 -e PGID=2345 -e UPDATE_ON_START=false -v "$dir:/home/steam/server-files" "$IMAGE" > /dev/null 2>&1 || true
+docker run --rm "${nowait[@]}" -e PUID=1234 -e PGID=2345 -e UPDATE_ON_START=false -v "$dir:/home/steam/server-files" "$IMAGE" > /dev/null 2>&1 || true
 test "$(stat -c %z "$dir/ConanSandbox/Mods")" = "$before"
 docker run --rm -v "$parent:/p" --entrypoint rm "$IMAGE" -rf /p/server-files
 rmdir "$parent"

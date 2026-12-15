@@ -3,9 +3,9 @@
 # shellcheck disable=SC2034  # read by start.sh and watchdog.sh, which source this file
 MODS_DIR="/home/steam/server-files/ConanSandbox/Mods"
 
-# shellcheck disable=SC2034  # read by init.sh and start.sh
-# start.sh makes LAUNCHED when it starts the game, and ends with RETRY_LATER if the next start should wait.
-LAUNCHED=/tmp/launched RETRY_LATER=75
+# shellcheck disable=SC2034  # read by init.sh, start.sh and healthcheck.sh
+# start.sh makes LAUNCHED when it starts the game; init.sh makes READY when the game first answers.
+LAUNCHED=/tmp/launched READY=/tmp/ready
 
 # Log output is plain text. Colour is added only on a terminal, and never when
 # NO_COLOR is set (https://no-color.org). Every line goes to stdout so the order
@@ -60,7 +60,7 @@ Banner() {
 }
 
 set_ini_value() {
-  crudini --set "$1" "$2" "$3" "$4" || Log ERROR "Could not set $3 in $1"
+  crudini --set "$1" "$2" "$3" "$4" || { Log ERROR "Could not set $3 in $1"; return 1; }
 }
 
 # PID of the game (oldest match), or nothing if it is not running.

@@ -34,7 +34,7 @@ docker compose start
 
 On a new host, put `docker-compose.yml`, `.env` and the unpacked backup in one folder and run `docker compose up -d`. The game downloads again around the restored world.
 
-The container also makes a backup itself, before the world first runs with updated game files or with other mods. It is `server-files/backups/world-<UTC time>.tar.gz`, with the world, the settings and the mod list, and is restored with the same commands. The last 3 are kept; rename one to keep it longer. It is skipped with a `[WARN]` when less than twice the size of the world is free, or when the database is damaged. It is on the same disk as the world, so make your own backups too, and it holds passwords, so do not share it.
+The container also makes a backup itself, before the world first runs with updated game files or with other mods. It is `server-files/backups/world-<UTC time>.tar.gz`, with the world, the settings and the mod list, and is restored with the same commands. The last 3 are kept; rename one to keep it longer. The world does not run with the changed files until that backup is made: when less than twice the size of the world is free, the archive cannot be written, or the database fails SQLite's check, the server is not started, an `[ERROR]` says why, earlier backups are kept, and the start is tried again after a wait. An unchanged start makes no backup. The backup holds the world, not the game files or mods: Steam only has their latest versions, so it cannot take an update back. It is on the same disk as the world, so make your own backups too, and it holds passwords, so do not share it.
 
 The Wine prefix lives inside the container, not in `server-files`, and is recreated when the container is recreated.
 
@@ -52,7 +52,7 @@ If an update fails, what happens depends on how far it got; see [Download failed
 
 Every start compares each mod's Workshop update time with the installed copy and downloads only changed mods.
 
-An update is downloaded into a copy of the mod that replaces it when complete, so it needs free disk space for that mod twice. If it fails, or the start is killed half-way, the installed copy is used.
+An update is downloaded into a copy of the mod that replaces it when complete, so it needs free disk space for that mod twice. If it fails, or the start is killed half-way, the installed copy is used. Each mod's PAK files and their sizes are recorded when it is downloaded; a PAK that is later missing or cut short gets the mod downloaded again, and is not loaded without it.
 
 Once a world exists, the server does not start while a mod in `MODS` is missing, because the world could lose what that mod added to it. The log names the mod, and the start is tried again after a wait. To play without it, remove its ID from `MODS`.
 
@@ -69,11 +69,11 @@ Set `RCON_PASSWORD` for both. Without it, mod-update restarts happen without a w
 
 The server is stopped so that it saves the world. It is ended as soon as it has saved, or after 150 s; `stop_grace_period: 180s` in the Compose file leaves room for that. The `[STOP]` lines are followed by `[ OK ]` only if the game's log confirms the save, and otherwise by a `[WARN]`.
 
-On an automatic restart the container then exits and `restart: unless-stopped` starts it again. If the server ends by itself within 10 minutes, the container waits first: 1 minute, doubling up to 16 while it keeps happening.
+On an automatic restart the container then exits and `restart: unless-stopped` starts it again. A start that fails, and a server that ends by itself before it has answered queries and run for 10 minutes, wait first: 1 minute, doubling up to 16 while it keeps happening. Restart the container to try at once; recreating it (new settings or image) starts the count over.
 
 ## Health
 
-`docker compose ps` shows the container `healthy` once the server answers a Steam A2S_INFO query on `QUERY_PORT`, and the log then shows one `[READY]` line. That says the server is up, not that a player can join through your router or that the server browser lists it. A first download or a long mod list can take longer than the 5 minutes Docker allows; the container is then `unhealthy` until the server answers.
+`docker compose ps` shows the container `healthy` once the server answers a Steam A2S_INFO query on `QUERY_PORT`, and the log then shows one `[READY]` line. That says the server is up, not that a player can join through your router or that the server browser lists it. A first download or a long mod list can take longer than the 5 minutes Docker allows; the container is then `unhealthy` until the server answers, and `docker inspect` shows that the game has not been started yet.
 
 ## Logs
 
