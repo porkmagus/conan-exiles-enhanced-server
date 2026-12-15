@@ -50,9 +50,9 @@ If an update fails, what happens depends on how far it got; see [Download failed
 
 ## Mod updates
 
-Every start compares each mod's Workshop update time with the installed copy and downloads only changed mods.
+Every start compares each mod's Workshop update time with the installed copy and downloads only changed mods, four at a time.
 
-An update is downloaded into a copy of the mod that replaces it when complete, so it needs free disk space for that mod twice. If it fails, or the start is killed half-way, the installed copy is used. Each mod's PAK files and their sizes are recorded when it is downloaded; a PAK that is later missing or cut short gets the mod downloaded again, and is not loaded without it.
+An update is downloaded into a copy of the mod that replaces it when complete, so it needs free disk space for that copy, for up to four mods at once. On a filesystem with reflinks, such as XFS or btrfs, that copy is instant and takes no space until files change (measured on XFS: 0.1 s instead of 38 s for a 1.8 GB mod), so `server-files` on one makes large mod updates much quicker. If it fails, or the start is killed half-way, the installed copy is used. Each mod's PAK files and their sizes are recorded when it is downloaded; a PAK that is later missing or cut short gets the mod downloaded again, and is not loaded without it.
 
 Once a world exists, the server does not start while a mod in `MODS` is missing, because the world could lose what that mod added to it. The log names the mod, and the start is tried again after a wait. To play without it, remove its ID from `MODS`.
 
