@@ -142,6 +142,8 @@ baseline where a test was feasible. Open before III can close:
    `backup-survives-failures`, also that a leftover request cannot skip a later backup). Deleting
    `Saved/.backup-due`, the way first documented, did not work after a mod list change, which marks the
    world again.
-2. CI on the pull request, once the owner wants it pushed.
-3. Not tested: a mature world, a 46-mod list, power loss, an out-of-memory kill, a real multi-PAK mod,
-   rootless mappings, a challenge from a real server.
+2. CI passed on PR #19 and on `main`, which published `:wine-20261215-514c2cd` and
+   `:native-20261215-514c2cd`.
+3. Owner-approved waiver, 2026-12-14: a mature world, a 46-mod list, power loss, an out-of-memory kill and
+   a real multi-PAK mod are out of scope. Still open: rootless mappings. A challenge from a real server
+   cannot be tested: the real game never sends one.
