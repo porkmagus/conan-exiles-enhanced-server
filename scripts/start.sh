@@ -254,19 +254,20 @@ download_reason() {
     fi
 }
 
-# Downloads mod $1, whose Workshop update time is $2 (empty if unknown). DepotDownloader patches files in
-# place, so an installed mod is updated in a copy, which replaces it only when complete. A first download
-# has nothing to protect: it stays in place, so a retry continues it. A mod with an .updated file is complete.
-MOD_COPY="$MODS_DIR/.updating"
-download_mod() {
-    local dir="$MODS_DIR/$1" old="$MODS_DIR/.previous-$1" target
-    target="$dir"
-    if [ -s "$dir/.updated" ]; then
-        target="$MOD_COPY"
+# Fetches mod $1, whose Workshop update time is $2 (empty if unknown), into the folder $3. A first download
+# goes into the mod's own folder: it has nothing to protect, so a retry continues it. An installed mod is
+# updated in a copy (DepotDownloader patches files in place), which install_mod puts in place when
+# complete. $4 is a Steam login ID of this download's own, which DepotDownloader needs when several run at
+# once. It writes nothing outside $3 and its own download log, so several can run at once. A mod with an
+# .updated file is complete.
+fetch_mod() {
+    local dir="$MODS_DIR/$1" target=$3
+    if [ "$target" != "$dir" ]; then
         rm -rf "$target"
         cp -a "$dir" "$target" || { Log ERROR "Mod $1: cannot make a copy to update"; return 1; }
     fi
-    depot_download MODS "Mod $1" -app 440900 -pubfile "$1" -dir "$target" -validate || return 1
+    DOWNLOAD_LOG="/tmp/depotdownloader-$1.log" depot_download MODS "Mod $1" -app 440900 -pubfile "$1" -dir "$target" \
+        -validate -loginid "$4" || return 1
     # DepotDownloader exits 0 for a Workshop ID it has nothing to download.
     has_pak "$target" || { Log ERROR "Mod $1: Steam has no PAK file for this Workshop ID"; return 1; }
     # On disk before it counts as complete: a power cut must not leave empty files behind the mark.
@@ -275,9 +276,14 @@ download_mod() {
     if [ -n "$2" ] || [ ! -s "$target/.updated" ]; then
         echo "${2:-unknown}" > "$target/.updated" || return 1
     fi
-    [ "$target" != "$dir" ] || return 0
+}
+
+# Puts the updated copy of mod $1 in place of the installed one. A first download is in place already.
+install_mod() {
+    local dir="$MODS_DIR/$1" old="$MODS_DIR/.previous-$1" copy="$MODS_DIR/.updating-$1"
+    [ -n "${STAGED[$1]:-}" ] || return 0
     need_backup
-    if mv -T "$dir" "$old" && mv -T "$target" "$dir"; then
+    if mv -T "$dir" "$old" && mv -T "$copy" "$dir"; then
         rm -rf "$old"
         return 0
     fi
@@ -286,12 +292,31 @@ download_mod() {
     return 1
 }
 
+# For the mod in MOD_DIR, whose Workshop update time is LATEST:
+# True if the installed copy is that version and complete.
+mod_unchanged() {
+    [ -n "$LATEST" ] && [ "$LATEST" = "$(cat "$MOD_DIR/.updated" 2>/dev/null)" ] && mod_complete "$MOD_DIR"
+}
+# Says that it is downloaded and why, and sets TARGET to the folder it is fetched into: a copy for an
+# installed mod (noted in STAGED), its own folder for a first download.
+fetch_target() {
+    Log MODS "Downloading mod $MOD_ID ($(download_reason))"
+    TARGET=$MOD_DIR
+    unset "STAGED[$MOD_ID]"
+    if [ -s "$MOD_DIR/.updated" ]; then
+        STAGED[$MOD_ID]=1
+        TARGET="$MODS_DIR/.updating-$MOD_ID"
+    fi
+}
+
 if [ -n "${MODS}" ]; then
     mkdir -p "$MODS_DIR"
     mapfile -t MOD_IDS < <(mod_ids warn)
     MODS_BEGIN=$SECONDS
     Log MODS "Checking $(plural "${#MOD_IDS[@]}" mod)"
 
+    # Copies left by a start that was killed while it updated mods (.updating was the name before).
+    rm -rf "$MODS_DIR/.updating" "$MODS_DIR"/.updating-*
     # A start that was killed while it replaced a mod left the old copy under this name.
     for OLD in "$MODS_DIR"/.previous-*; do
         [ -d "$OLD" ] || continue
@@ -311,17 +336,37 @@ if [ -n "${MODS}" ]; then
     MODLIST=()
     MISSING=()
     UNCHANGED=0 UPDATED=0 KEPT=0 STEAM_DOWN=false
+    declare -A STAGED FETCHED
+    rm -f /tmp/fetched-*
+    # With Steam's update times, the mods that changed are fetched first, four at a time: most of a small
+    # mod's download is DepotDownloader starting and logging in, not data (12 small mods took 54 s one at a
+    # time and 13 s four at a time). Without them Steam may be out of reach, so each mod is tried in turn
+    # below, and the first failure ends the tries. Either way the mods are put in place in MODS order.
+    if [ "${#MOD_LATEST[@]}" -gt 0 ]; then
+        for MOD_ID in "${MOD_IDS[@]}"; do
+            MOD_DIR="$MODS_DIR/$MOD_ID"
+            LATEST="${MOD_LATEST[$MOD_ID]}"
+            mod_unchanged && continue
+            FETCHED[$MOD_ID]=1
+            fetch_target
+            { fetch_mod "$MOD_ID" "$LATEST" "$TARGET" "${#FETCHED[@]}"; echo "$?" > "/tmp/fetched-$MOD_ID"; } &
+            while [ "$(jobs -pr | wc -l)" -ge 4 ]; do wait -n; done
+        done
+        wait
+    fi
     for MOD_ID in "${MOD_IDS[@]}"; do
         MOD_DIR="$MODS_DIR/$MOD_ID"
         LATEST="${MOD_LATEST[$MOD_ID]:-}"
-        if [ -n "$LATEST" ] && [ "$LATEST" = "$(cat "$MOD_DIR/.updated" 2>/dev/null)" ] && mod_complete "$MOD_DIR"; then
+        if [ -z "${FETCHED[$MOD_ID]:-}" ] && mod_unchanged; then
             UNCHANGED=$((UNCHANGED + 1))
         elif [ "$STEAM_DOWN" = true ] && mod_complete "$MOD_DIR"; then
             KEPT=$((KEPT + 1))
-        elif Log MODS "Downloading mod $MOD_ID ($(download_reason))" && download_mod "$MOD_ID" "$LATEST"; then
+        elif if [ -n "${FETCHED[$MOD_ID]:-}" ]; then [ "$(cat "/tmp/fetched-$MOD_ID" 2>/dev/null)" = 0 ]
+             else fetch_target; fetch_mod "$MOD_ID" "$LATEST" "$TARGET" 1; fi \
+             && install_mod "$MOD_ID"; then
             UPDATED=$((UPDATED + 1))
         else
-            rm -rf "$MOD_COPY"
+            rm -rf "$MODS_DIR/.updating-$MOD_ID"
             # No update times and a failed download: Steam is out of reach, and each further try takes a minute.
             [ "${#MOD_LATEST[@]}" -gt 0 ] || STEAM_DOWN=true
             # A copy that was fully installed before is still used; a partial first download is not.

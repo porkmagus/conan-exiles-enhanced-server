@@ -64,7 +64,8 @@ EOF
   # /tmp/dd-server or /tmp/dd-MODID says: ok (the default) installs, offline fails before touching a file,
   # cut fails part-way and leaves a damaged file at its final path (as 3.4.0 does, which writes in place),
   # moved dies after it moved a file to its staging folder to rewrite it (as 3.4.0 does for a changed file),
-# multi installs a mod with two PAK files.
+# multi installs a mod with two PAK files. A word that starts with slow takes 3 s first, noting in
+# /tmp/dd-times when it began and ended, then does the rest.
   cat > /depotdownloader/DepotDownloader <<'EOF'
 #!/bin/bash
 mod=server
@@ -72,6 +73,7 @@ while [ $# -gt 0 ]; do case $1 in -dir) dir=$2 ;; -pubfile) mod=$2 ;; esac; shif
 echo "$mod" >> /tmp/dd-calls
 for i in {1..400}; do echo "Validating file$i"; echo " 50.00% file$i"; done
 mode=$(cat "/tmp/dd-$mod" 2>/dev/null)
+case $mode in slow*) echo "begin $(date +%s.%N)" >> /tmp/dd-times; /bin/sleep 3; echo "end $(date +%s.%N)" >> /tmp/dd-times; mode=${mode#slow} ;; esac
 [ "$mode" != offline ] || { echo "Error: no connection"; exit 1; }
 mkdir -p "$dir"; /bin/sleep 0.05
 file="$dir/mod$mod.pak"; [ "$mod" != server ] || file="$dir/ConanSandboxServer.sh"
@@ -217,7 +219,7 @@ EOF
     mod-copy-or-replacement-fails)
       # As on a full disk: cp stops half-way, then mv cannot put the new copy in place.
       printf '#!/bin/bash\n[ "$1" = -a ] || exec /bin/cp "$@"\nmkdir "$3"; echo HALF > "$3/mod111.pak"; exit 1\n' > /tmp/fakenet/cp
-      printf '#!/bin/bash\n[[ "$2" != */.updating ]] || exit 1\nexec /bin/mv "$@"\n' > /tmp/fakenet/mv
+      printf '#!/bin/bash\n[[ "$2" != */.updating-* ]] || exit 1\nexec /bin/mv "$@"\n' > /tmp/fakenet/mv
       chmod +x /tmp/fakenet/*; touch "$SAVED/game_0.db"
       for tool in cp mv; do
         installed_mod 111 1; start MODS=111; rm "/tmp/fakenet/$tool"
@@ -348,6 +350,18 @@ EOF
       echo ok > /tmp/dd-111; start MODS=111
       [ "$(cat "$MODS_DIR/111/mod111.pak")" = "pak 111" ] && [ "$(cat "$MODS_DIR/111/.updated")" = 2 ] \
         && [ "$(ls -A "$MODS_DIR")" = $'111\nmodlist.txt' ] && [ ! -e "$MODS_DIR/111/.failed" ] ;;
+    mods-are-fetched-at-once)
+      # Three changed mods that take 3 s each come down together: all three begin before the first ends.
+      # The one that breaks off keeps its installed copy, the list keeps the order of MODS, and no working
+      # copy is left behind.
+      installed_mod 111 1; installed_mod 333 1
+      echo slow > /tmp/dd-111; echo slow > /tmp/dd-222; echo slowcut > /tmp/dd-333
+      start MODS=111,222,333
+      [ $rc = 0 ] && grep -q 'OK.*3 of 3 mods ready · 2 downloaded · 1 kept' <<<"$out" \
+        && [ "$(awk '$1 == "begin" { b++ } $1 == "end" { exit } END { print b }' /tmp/dd-times)" = 3 ] \
+        && [ "$(cat "$MODS_DIR/111/mod111.pak")" = "pak 111" ] && [ "$(cat "$MODS_DIR/333/mod333.pak")" = GOOD ] \
+        && [ "$(cat "$MODS_DIR/modlist.txt")" = $'*111\\mod111.pak\n*222\\mod222.pak\n*333\\mod333.pak' ] \
+        && [ "$(ls -A "$MODS_DIR")" = $'111\n222\n333\nmodlist.txt' ] ;;
     watchdog-number-settings)
       # 08 is 8 hours: not yet after 1 h, due after 8 h.
       start_stub exits
@@ -370,7 +384,7 @@ EOF
   return $ok
 }
 
-cases="wine-graceful native-graceful wine-lingers stop-ends-once-saved slow-save-is-not-cut-off second-stop-joins-the-first stop-without-a-marker not-found scheduled-restart-when-empty scheduled-restart-lingering no-restart-with-players mod-update-restart no-restart-for-uninstalled-mod no-restart-when-rcon-fails no-restart-on-blank-rcon-reply first-install-fails update-fails-offline broken-off-download-is-not-started mods-order-and-failure failed-mod-update-keeps-the-good-copy watchdog-number-settings unreadable-ini-is-not-started exit-without-a-save-is-reported broken-off-download-is-not-started-without-updates file-left-in-staging-is-noticed download-log-is-short world-is-not-started-without-a-mod killed-mod-replacement-is-undone mod-copy-or-replacement-fails unwritable-modlist-is-not-started deleted-pak-is-downloaded-again world-is-backed-up-before-a-change backup-survives-failures wrong-numbers-are-refused steam-out-of-reach backup-of-a-killed-update-and-wal-world mark-that-cannot-be-written-stops-the-start unwritable-world-is-not-started missing-or-cut-pak-is-downloaded-again"
+cases="wine-graceful native-graceful wine-lingers stop-ends-once-saved slow-save-is-not-cut-off second-stop-joins-the-first stop-without-a-marker not-found scheduled-restart-when-empty scheduled-restart-lingering no-restart-with-players mod-update-restart no-restart-for-uninstalled-mod no-restart-when-rcon-fails no-restart-on-blank-rcon-reply first-install-fails update-fails-offline broken-off-download-is-not-started mods-order-and-failure failed-mod-update-keeps-the-good-copy mods-are-fetched-at-once watchdog-number-settings unreadable-ini-is-not-started exit-without-a-save-is-reported broken-off-download-is-not-started-without-updates file-left-in-staging-is-noticed download-log-is-short world-is-not-started-without-a-mod killed-mod-replacement-is-undone mod-copy-or-replacement-fails unwritable-modlist-is-not-started deleted-pak-is-downloaded-again world-is-backed-up-before-a-change backup-survives-failures wrong-numbers-are-refused steam-out-of-reach backup-of-a-killed-update-and-wal-world mark-that-cannot-be-written-stops-the-start unwritable-world-is-not-started missing-or-cut-pak-is-downloaded-again"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 for c in $cases; do
   { { declare -f inner; echo 'inner "$@"'; } | docker run --rm -i --entrypoint bash "$IMAGE" -s "$c" > "$tmp/$c.out" 2>&1; echo $? > "$tmp/$c.rc"; } &
