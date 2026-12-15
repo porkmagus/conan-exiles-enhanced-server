@@ -1,7 +1,8 @@
 # Refinement roadmap
 
-The one tracker for the refinement program. Last updated 2026-12-14, on branch
-`main` after PR #19 (merged and published as `:wine-20261215-514c2cd` and `:native-20261215-514c2cd`).
+The one tracker for the refinement program. Last updated 2026-12-15, on branch
+`porkmagus/HamCult-Refinement-IV` (pull request, not merged), after PR #19 (merged and published as
+`:wine-20261215-514c2cd` and `:native-20261215-514c2cd`).
 
 Requirements come from three briefs held by the owner: the README redesign, Refinement I (phases 0 to 5,
 areas A to H) and the Refinement III to IX continuation. The continuation names
@@ -19,7 +20,7 @@ earlier audit tables are not milestone completion.
 | README redesign | done | verified complete | Owner approved 2026-12-14 ("beautiful"); PRs #11, #13 | Keep it; only factual or Compose-parity corrections |
 | M0 Audit and baseline | III, V | partial | [refinement-1/audit.md](refinement-1/audit.md), [refinement-3/verification.md](refinement-3/verification.md) | V: reproducible benchmark harness and baselines |
 | M1 Reliability | III | verified complete | [refinement-3/verification.md](refinement-3/verification.md); CI passed on PR #19 and on `main` | Waived items listed under Decisions |
-| M2 Operational visual UX | IV | partial | Log volume, `[READY]`, summaries (refinement 1). No design pass on the runtime output yet | IV after the III gate |
+| M2 Operational visual UX | IV | implemented, verification pending | [refinement-4/verification.md](refinement-4/verification.md): HamCult palette, one result form per step, real before and after captures | Owner's visual approval; Arcane viewer |
 | M3 Startup and restart performance | V | partial | [refinement-1/benchmarks.md](refinement-1/benchmarks.md): no verified start speed-up | V |
 | M4 Workshop efficiency | V | partial | One Workshop request, unchanged mods skipped (refinement 1) | V: staging cost measurements |
 | M5 World protection | III.1, VI | partial | Pre-change backups now block a launch without one (III) | VI: protection during play |
@@ -45,7 +46,7 @@ Details, tests and results: [refinement-3/verification.md](refinement-3/verifica
 
 | Package | Disposition | First step | Depends on |
 |---|---|---|---|
-| IV Operational aesthetics | not started | Capture real before-output for each lifecycle phase; propose the palette for the runtime log | III merged; owner's visual approval needs real screenshots |
+| IV Operational aesthetics | implemented, verification pending | Owner reviews the real before and after output ([refinement-4/verification.md](refinement-4/verification.md)), then the Arcane viewer | Owner's visual approval |
 | V Performance engineering | not started | Benchmark harness outside the image; vanilla and 20-mod workloads; alternating order | |
 | VI Storage and recovery | not started | Measure SQLite's online backup on a WAL world under load | III merged |
 | VII Simplicity and architecture | not started | Post-fix review of state, defaults and helpers | III to VI |
