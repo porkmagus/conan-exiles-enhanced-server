@@ -16,10 +16,8 @@ ENV DEBIAN_FRONTEND=noninteractive
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
-# Security updates newer than the base image. CI passes the current week, so its layer cache
-# cannot hold them back for longer than that (a build argument is part of a layer's cache key).
-ARG OS_UPDATES_WEEK=
-RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
+# The packages the image needs. Security updates come in their own layer further down.
+RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     ca-certificates \
     unzip \
@@ -53,6 +51,7 @@ RUN if [ "$WINE" = "true" ]; then \
     apt-get install -y --no-install-recommends "wine-stable=$WINE_VERSION" "winehq-stable=$WINE_VERSION" && \
     test "$(dpkg-query -W -f='${Version}' winehq-stable)" = "$WINE_VERSION" && \
     test -z "$(dpkg --print-foreign-architectures)" && \
+    apt-mark hold wine-stable winehq-stable > /dev/null && \
     apt-get clean && rm -rf /var/lib/apt/lists/* && \
     mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix; \
     fi
@@ -80,6 +79,15 @@ RUN curl -fsSL \
     unzip /tmp/dd.zip -d /depotdownloader && \
     chmod +x /depotdownloader/DepotDownloader && \
     rm /tmp/dd.zip
+
+# Security updates newer than the base image. CI passes the current week, so its layer cache
+# cannot hold them back for longer than that (a build argument is part of a layer's cache key).
+# This layer comes after the large ones above, which a new week then does not rebuild: a weekly
+# image changes here and below, so an update downloads this layer, not Wine again. Wine is held at
+# its pinned version.
+ARG OS_UPDATES_WEEK=
+RUN apt-get update && apt-get upgrade -y && apt-get clean && rm -rf /var/lib/apt/lists/* && \
+    if [ "$WINE" = "true" ]; then test "$(dpkg-query -W -f='${Version}' winehq-stable)" = "$WINE_VERSION"; fi
 
 # Ubuntu images ship an "ubuntu" user with UID/GID 1000; remove it so steam gets 1000
 RUN userdel --remove ubuntu && useradd -m -s /bin/bash steam

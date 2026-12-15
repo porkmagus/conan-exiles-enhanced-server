@@ -91,7 +91,8 @@ jobs:
           # A hit reuses an identical layer built by an earlier run; it does not
           # refresh it, so an unchanged layer is exactly as current as its source
           # was when that layer was first built. OS_UPDATES_WEEK is part of the
-          # first layer's input, so it and the layers after it are rebuilt at least weekly.
+          # OS-updates layer's input, so it and the layers after it are rebuilt at least
+          # weekly; it upgrades every package in the layers before it, Wine excepted (pinned).
           cache-from: type=gha,scope=${{ matrix.variant }}
           cache-to: type=gha,mode=max,scope=${{ matrix.variant }}
           load: true
