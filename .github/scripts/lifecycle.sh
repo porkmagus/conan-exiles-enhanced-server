@@ -226,7 +226,10 @@ EOF
       done ;;
     unwritable-modlist-is-not-started)
       start MODS=111; printf '#!/bin/bash\ncase "${@: -1}" in */modlist.txt) exit 1 ;; esac\nexec /bin/mv "$@"\n' > /tmp/fakenet/mv; chmod +x /tmp/fakenet/mv
-      start MODS=111,222; not_started && [ "$(cat "$MODS_DIR/modlist.txt")" = '*111\mod111.pak' ] ;;
+      start MODS=111,222; not_started && [ "$(cat "$MODS_DIR/modlist.txt")" = '*111\mod111.pak' ] || return 1
+      # With MODS empty, a list that cannot be removed would keep its mods loaded.
+      printf '#!/bin/bash\ncase "${@: -1}" in */modlist.txt) exit 1 ;; esac\nexec /bin/rm "$@"\n' > /tmp/fakenet/rm; chmod +x /tmp/fakenet/rm
+      start MODS=; not_started && grep -q 'ERROR.*Cannot remove the mod list' <<<"$out" ;;
     deleted-pak-is-downloaded-again)
       start MODS=111; rm "$MODS_DIR/111/mod111.pak"; start MODS=111
       [ -s "$MODS_DIR/111/mod111.pak" ] && [ "$(cat "$MODS_DIR/modlist.txt")" = '*111\mod111.pak' ] ;;
@@ -292,7 +295,10 @@ EOF
       as_steam; not_started && grep -q 'ERROR.*Cannot write to ConanSandbox/Saved/game_0.db' <<<"$out" || return 1
       chown steam:steam "$SAVED/game_0.db"; chown root:root "$SAVED"
       as_steam; not_started && grep -q 'ERROR.*Cannot write to ConanSandbox/Saved,' <<<"$out" || return 1
-      chown steam:steam "$SAVED"; as_steam; [ $rc = 0 ] && grep -q GAME-UP <<<"$out" ;;
+      # A settings file the container does not write may be read-only, as some operators keep them.
+      local settings="$SAVED/Config/LinuxServer/ServerSettings.ini"; echo '[ServerSettings]' > "$settings"
+      chown steam:steam "$SAVED" "$settings"; chmod 444 "$settings"; rm -f "$SAVED/Config/WindowsServer/ServerSettings.ini"
+      as_steam; [ $rc = 0 ] && grep -q GAME-UP <<<"$out" ;;
     missing-or-cut-pak-is-downloaded-again)
       # A mod with two PAK files: one deleted, then one cut short. Both are found and downloaded again.
       echo multi > /tmp/dd-111; start MODS=111; [ "$(wc -l < "$MODS_DIR/modlist.txt")" = 2 ] || return 1
@@ -498,7 +504,7 @@ else echo "FAIL stop-while-waiting (${took}s)"; fail=1; fi
 echo "== Entrypoint stop while it checks file owners"
 stub=$(mktemp -d) || exit 1
 printf '#!/bin/bash\necho STUB-FIND >&2; /bin/sleep 8; exec /usr/bin/find "$@"\n' > "$stub/find"; chmod 755 "$stub/find"
-docker run -d --name "$name" -e PUID=1000 -e PGID=1000 -v "$stub/find:/usr/local/bin/find:ro" "$IMAGE" > /dev/null
+docker run -d --name "$name" -e PUID=1000 -e PGID=1000 -e UPDATE_ON_START=false -v "$stub/find:/usr/local/bin/find:ro" "$IMAGE" > /dev/null
 for _ in $(seq 60); do if docker logs "$name" 2>&1 | grep -q STUB-FIND; then break; fi; sleep 0.5; done
 t0=$(date +%s); docker stop -t 30 "$name" > /dev/null; took=$(($(date +%s) - t0))
 state=$(docker inspect "$name" --format 'exit={{.State.ExitCode}}'); docker rm -f "$name" > /dev/null 2>&1; rm -rf "$stub"

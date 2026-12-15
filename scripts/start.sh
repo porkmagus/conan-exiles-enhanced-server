@@ -66,11 +66,11 @@ backup_world() {
     name="world-$(date -u +%Y%m%d-%H%M%S).tar.gz"
     new="$BACKUPS/.new"
     Log INFO "The game or its mods changed; backing up the world first"
-    # Nothing has the database open here, so its files can be copied: with the log or journal that holds its
-    # latest changes. The game's own copies are left out.
+    # Nothing has the database open here, so its files can be copied, with the write-ahead log that holds its
+    # latest changes (the game leaves it behind also when it stops cleanly). The game's own copies are left out.
     mapfile -t dbs < <(find "$SAVED" -maxdepth 1 -name '*.db' -not -name '*_backup_*')
     mapfile -t files < <(printf '%s\n' "${dbs[@]}"
-        find "$SAVED" -maxdepth 1 \( -name '*.db-wal' -o -name '*.db-journal' \) -not -name '*_backup_*'
+        find "$SAVED" -maxdepth 1 -name '*.db-wal' -not -name '*_backup_*'
         find "$SAVED/Config" "$MODS_DIR/modlist.txt" -type f 2>/dev/null)
     # A damaged world must not push out the good backups, nor run with other content before someone looks at it.
     if ! problem=$(python3 -c '
