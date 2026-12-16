@@ -10,6 +10,7 @@ term_handler() {
     [ -z "$ready_pid" ] || kill "$ready_pid" 2> /dev/null
     if [ -n "$(server_pid)" ]; then
         shutdown_server
+        saved=$?
     elif [ -n "$killpid" ]; then
         # Still downloading, preparing or waiting: stop that.
         kill -SIGTERM "$killpid"
@@ -74,7 +75,9 @@ fi
 failed_starts=/tmp/failed-starts
 if [ -n "$STOPPING" ] || compgen -G '/tmp/stopping-*' > /dev/null; then
     rm -f "$failed_starts"
-    exit "$status"
+    # After a stop that reached the game, 0 says its save was confirmed and 1 that it was not. The stop's
+    # wait returns 143 whatever happened.
+    exit "${saved:-$status}"
 fi
 if [ -e "$LAUNCHED" ]; then
     ran=$(($(date +%s) - $(stat -c %Y "$LAUNCHED")))

@@ -1,0 +1,86 @@
+FAIL watchdog-does-not-repeat-mod-warnings
+    --- output (rc=124):
+    [WARN]   Ignoring MODS entry '111' (not a Workshop ID, or listed twice)
+    [WARN]   Ignoring MODS entry 'abc' (not a Workshop ID, or listed twice)
+    [WARN]   Ignoring MODS entry '111' (not a Workshop ID, or listed twice)
+    [WARN]   Ignoring MODS entry 'abc' (not a Workshop ID, or listed twice)
+    [WARN]   Ignoring MODS entry '111' (not a Workshop ID, or listed twice)
+    [WARN]   Ignoring MODS entry 'abc' (not a Workshop ID, or listed twice)
+    [WARN]   Ignoring MODS entry '111' (not a Workshop ID, or listed twice)
+    [WARN]   Ignoring MODS entry 'abc' (not a Workshop ID, or listed twice)
+PASS wine-graceful
+PASS native-graceful
+PASS wine-lingers
+PASS stop-ends-once-saved
+PASS slow-save-is-not-cut-off
+PASS second-stop-joins-the-first
+PASS stop-without-a-marker
+PASS not-found
+PASS scheduled-restart-when-empty
+PASS scheduled-restart-lingering
+PASS no-restart-with-players
+PASS mod-update-restart
+PASS no-restart-for-uninstalled-mod
+PASS no-restart-when-rcon-fails
+PASS no-restart-on-blank-rcon-reply
+PASS first-install-fails
+PASS update-fails-offline
+PASS broken-off-download-is-not-started
+PASS mods-order-and-failure
+PASS failed-mod-update-keeps-the-good-copy
+PASS mods-are-fetched-at-once
+PASS watchdog-number-settings
+PASS unreadable-ini-is-not-started
+FAIL exit-without-a-save-is-reported
+    --- output (rc=0):
+    [STOP]   Stopping: the server saves the world first
+    [WARN]   The server stopped after 1 s, but its log does not confirm that the world was saved
+PASS broken-off-download-is-not-started-without-updates
+PASS file-left-in-staging-is-noticed
+PASS download-log-is-short
+PASS world-is-not-started-without-a-mod
+PASS killed-mod-replacement-is-undone
+PASS mod-copy-or-replacement-fails
+PASS unwritable-modlist-is-not-started
+PASS deleted-pak-is-downloaded-again
+PASS world-is-backed-up-before-a-change
+PASS backup-survives-failures
+PASS wrong-numbers-are-refused
+PASS steam-out-of-reach
+PASS backup-of-a-killed-update-and-wal-world
+PASS mark-that-cannot-be-written-stops-the-start
+PASS unwritable-world-is-not-started
+PASS missing-or-cut-pak-is-downloaded-again
+== Entrypoint stop during a download
+    STUB-DOWNLOAD-STARTED
+    
+    Session terminated, killing shell... ...killed.
+    stopped in 2s, docker stop rc=0, state: exited exit=143 oom=false
+PASS stop-while-downloading
+== Entrypoint stop with a server running
+FAIL stop with STUB_LOGS_SAVE=true (exit 143)
+    Ubuntu 26.04.1 LTS · x86_64 · wine-11.0 · image 296f318
+    
+    [INIT]   Checking file ownership for PUID 1000 and PGID 1000
+    STUB-UP
+    [READY]  Server is up after 5 s: it answers Steam queries on port 27015
+    [STOP]   Stopping: the server saves the world first
+    STUB-SAVED
+    [ OK ]   World saved; server stopped · 1 s
+FAIL stop with STUB_LOGS_SAVE=false (exit 143)
+    Ubuntu 26.04.1 LTS · x86_64 · wine-11.0 · image 296f318
+    
+    [INIT]   Checking file ownership for PUID 1000 and PGID 1000
+    STUB-UP
+    [READY]  Server is up after 6 s: it answers Steam queries on port 27015
+    [STOP]   Stopping: the server saves the world first
+    STUB-SAVED
+    [WARN]   The server stopped after 1 s, but its log does not confirm that the world was saved
+== Waits after failed starts and crashes
+PASS waits-after-failures
+== Entrypoint stop during such a wait
+PASS stop-while-waiting
+== Entrypoint stop while it checks file owners
+PASS stop-while-checking-owners
+== Xvfb after a container restart (stand-in wine and DepotDownloader)
+PASS xvfb-after-restart

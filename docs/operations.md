@@ -67,7 +67,7 @@ Set `RCON_PASSWORD` for both. Without it, mod-update restarts happen without a w
 
 ## Stopping and restarting
 
-The server is stopped so that it saves the world. It is ended as soon as it has saved, or after 150 s; `stop_grace_period: 180s` in the Compose file leaves room for that. The `[STOP]` lines are followed by `[ OK ]` only if the game's log confirms the save, and otherwise by a `[WARN]`.
+The server is stopped so that it saves the world. It is ended as soon as it has saved, or after 150 s; `stop_grace_period: 180s` in the Compose file leaves room for that. The `[STOP]` lines are followed by `[ OK ]` only if the game's log confirms the save, and otherwise by a `[WARN]`. After `docker compose stop` the container's exit code says the same: `0` for a confirmed save, `1` without one.
 
 On an automatic restart the container then exits and `restart: unless-stopped` starts it again. A start that fails, and a server that ends by itself before it has answered queries and run for 10 minutes, wait first: 1 minute, doubling up to 16 while it keeps happening. Restart the container to try at once; recreating it (new settings or image) starts the count over.
 

@@ -131,7 +131,7 @@ mod_ids() {
     if [[ "$id" =~ ^[0-9]+$ && "$seen" != *" $id "* ]]; then
       seen+="$id "
       echo "$id"
-    elif [ -n "$1" ]; then
+    elif [ "$1" = warn ]; then
       Log WARN "Ignoring MODS entry '$id' (not a Workshop ID, or listed twice)" >&2
     fi
   done
@@ -170,8 +170,8 @@ server_has_saved() {
 }
 
 # Attempt to shutdown the server gracefully
-# Returns 0 if it is shutdown
-# Returns 1 if it is not able to be shutdown
+# Returns 0 once the game's log confirms the save
+# Returns 1 if it does not, or if there is no server to stop
 shutdown_server() {
   local return_val=0 pid GAME_IS_LOGGING=1
   Log STOP "Stopping: the server saves the world first"
@@ -213,6 +213,7 @@ shutdown_server() {
       Log OK "World saved; server stopped · $count s"
     else
       Log WARN "The server stopped after $count s, but its log does not confirm that the world was saved"
+      return_val=1
     fi
   else
     Log WARN "No server process to stop"

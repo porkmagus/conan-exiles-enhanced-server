@@ -1,0 +1,7 @@
+label,scenario,trial,image,init,update,update_ok,mods,mods_ok,backup_ok,start,a2s,rcon,stop_s,exit,dl_mb,net_rx_mb,anon_peak_mb,io_read_mb,io_write_mb,disk_peak_mb,idle_cpu_pct,idle_anon_mb,downtime_s
+baseline,warm,1,cee-audit-baseline-local:wine,0.2,0.3,24.5,24.7,25.7,,25.7,88.9,95.7,7.1,143,0,0,11850,6324,1432,1428,84.0,11847,
+candidate,warm,1,cee-audit-candidate:wine,0.2,0.3,25.9,26.1,27.2,,27.2,86.5,93.4,7.0,0,0,0,11836,6301,1435,1429,82.4,11835,
+candidate,warm,2,cee-audit-candidate:wine,0.2,0.3,25.5,25.7,26.7,,26.7,90.7,96.8,7.0,0,0,0,11832,6305,1433,1428,83.2,11831,
+baseline,warm,2,cee-audit-baseline-local:wine,0.2,0.3,26.0,26.2,27.2,,27.2,88.6,94.6,7.0,143,0,0,11853,6299,1433,1429,82.8,11853,
+baseline,warm,3,cee-audit-baseline-local:wine,0.2,0.3,24.5,24.8,25.8,,25.8,88.7,94.1,7.0,143,0,0,11834,6301,1433,1428,83.2,11833,
+candidate,warm,3,cee-audit-candidate:wine,0.2,0.3,22.6,22.9,23.8,,23.8,86.9,93.4,7.1,0,0,0,11818,6304,1435,1427,82.7,11817,

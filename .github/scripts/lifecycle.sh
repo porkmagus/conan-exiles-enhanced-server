@@ -134,8 +134,8 @@ EOF
       WINE=true; start_stub saves; out=$(shutdown_server); rc=$?
       [ $rc = 0 ] && [ "$(cat /tmp/signals)" = INT ] && [ "$(tail -n 1 "$SAVED/game_0.db-wal")" = 7 ] ;;
     exit-without-a-save-is-reported)
-      WINE=true; start_stub crashes; out=$(shutdown_server)
-      ! alive && grep -q 'WARN.*does not confirm' <<<"$out" && ! grep -q 'OK' <<<"$out" ;;
+      WINE=true; start_stub crashes; out=$(shutdown_server); rc=$?
+      [ $rc = 1 ] && ! alive && grep -q 'WARN.*does not confirm' <<<"$out" && ! grep -q 'OK' <<<"$out" ;;
     not-found)
       out=$(shutdown_server); rc=$?
       [ $rc = 1 ] && grep -q 'No server process' <<<"$out" ;;
@@ -151,6 +151,11 @@ EOF
       start_stub exits; mkdir -p "$MODS_DIR/111"; echo 1 > "$MODS_DIR/111/.updated"
       out=$(MODS=111 MOD_UPDATE_RESTART=true RESTART_INTERVAL_HOURS=0 RESTART_WARNING_MINUTES=2 WINE=true watchdog 60); rc=$?
       [ $rc = 0 ] && ! alive && grep -q 'mod update' <<<"$out" && [ "$(wc -l < /tmp/broadcasts)" = 2 ] ;;
+    watchdog-does-not-repeat-mod-warnings)
+      # start.sh warns once per start about a MODS entry it ignores; the watchdog checks every 10 minutes.
+      start_stub exits; installed_mod 111 2
+      out=$(MODS=111,111,abc MOD_UPDATE_RESTART=true RESTART_INTERVAL_HOURS=0 WINE=true watchdog 6); rc=$?
+      [ $rc = 124 ] && alive && ! grep -q 'Ignoring MODS entry' <<<"$out" ;;
     no-restart-for-uninstalled-mod)
       start_stub exits; mkdir -p "$MODS_DIR/111"; rm -f "$MODS_DIR/111/.updated"
       out=$(MODS=111 MOD_UPDATE_RESTART=true RESTART_INTERVAL_HOURS=0 RESTART_WARNING_MINUTES=2 WINE=true watchdog 6); rc=$?
@@ -384,7 +389,7 @@ EOF
   return $ok
 }
 
-cases="wine-graceful native-graceful wine-lingers stop-ends-once-saved slow-save-is-not-cut-off second-stop-joins-the-first stop-without-a-marker not-found scheduled-restart-when-empty scheduled-restart-lingering no-restart-with-players mod-update-restart no-restart-for-uninstalled-mod no-restart-when-rcon-fails no-restart-on-blank-rcon-reply first-install-fails update-fails-offline broken-off-download-is-not-started mods-order-and-failure failed-mod-update-keeps-the-good-copy mods-are-fetched-at-once watchdog-number-settings unreadable-ini-is-not-started exit-without-a-save-is-reported broken-off-download-is-not-started-without-updates file-left-in-staging-is-noticed download-log-is-short world-is-not-started-without-a-mod killed-mod-replacement-is-undone mod-copy-or-replacement-fails unwritable-modlist-is-not-started deleted-pak-is-downloaded-again world-is-backed-up-before-a-change backup-survives-failures wrong-numbers-are-refused steam-out-of-reach backup-of-a-killed-update-and-wal-world mark-that-cannot-be-written-stops-the-start unwritable-world-is-not-started missing-or-cut-pak-is-downloaded-again"
+cases="watchdog-does-not-repeat-mod-warnings wine-graceful native-graceful wine-lingers stop-ends-once-saved slow-save-is-not-cut-off second-stop-joins-the-first stop-without-a-marker not-found scheduled-restart-when-empty scheduled-restart-lingering no-restart-with-players mod-update-restart no-restart-for-uninstalled-mod no-restart-when-rcon-fails no-restart-on-blank-rcon-reply first-install-fails update-fails-offline broken-off-download-is-not-started mods-order-and-failure failed-mod-update-keeps-the-good-copy mods-are-fetched-at-once watchdog-number-settings unreadable-ini-is-not-started exit-without-a-save-is-reported broken-off-download-is-not-started-without-updates file-left-in-staging-is-noticed download-log-is-short world-is-not-started-without-a-mod killed-mod-replacement-is-undone mod-copy-or-replacement-fails unwritable-modlist-is-not-started deleted-pak-is-downloaded-again world-is-backed-up-before-a-change backup-survives-failures wrong-numbers-are-refused steam-out-of-reach backup-of-a-killed-update-and-wal-world mark-that-cannot-be-written-stops-the-start unwritable-world-is-not-started missing-or-cut-pak-is-downloaded-again"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 for c in $cases; do
   { { declare -f inner; echo 'inner "$@"'; } | docker run --rm -i --entrypoint bash "$IMAGE" -s "$c" > "$tmp/$c.out" 2>&1; echo $? > "$tmp/$c.rc"; } &
@@ -460,7 +465,8 @@ def end(word):
     print(word)
     if word == "STUB-SAVED":
         time.sleep(1)  # saving takes a moment, in which the stand-in rcon below answers
-        open(logs + "/ConanSandbox.log", "w").write("PreExit Game\nClientLoadingScreenStopped\n")
+        if os.environ["STUB_LOGS_SAVE"] == "true":
+            open(logs + "/ConanSandbox.log", "w").write("PreExit Game\nClientLoadingScreenStopped\n")
     os._exit(0)
 def on(sig, word): signal.signal(sig, lambda *_: end(word))
 wine = os.environ["WINE"] == "true"
@@ -476,14 +482,20 @@ EOF
 # A stand-in rcon that answers only once the stop has begun: that answer must not be reported.
 printf '#!/bin/sh\nuntil ls -d /tmp/stopping-* > /dev/null 2>&1; do sleep 0.1; done\n' > "$stub/rcon"
 chmod 755 "$stub/start.sh" "$stub/rcon"
-docker run -d --name "$name" -e PUID=1000 -e PGID=1000 -e RCON_PASSWORD=stub -v "$stub/rcon:/usr/local/bin/rcon:ro" \
-  -v "$stub/start.sh:/usr/local/lib/conan-server/start.sh:ro" "$IMAGE" > /dev/null
-for _ in $(seq 60); do if docker logs "$name" 2>&1 | grep -q READY; then break; fi; sleep 0.5; done
-docker stop -t 60 "$name" > /dev/null 2>&1
-log=$(docker logs "$name" 2>&1); docker rm -f "$name" > /dev/null 2>&1; rm -rf "$stub"
-if grep -q STUB-SAVED <<<"$log" && [ "$(grep -c '^\[READY\]' <<<"$log")" = 1 ] && ! grep -q RCON <<<"$log" \
-  && grep -q '^\[STOP\]' <<<"$log" && grep -q '^\[ OK \].*World saved; server stopped' <<<"$log"; then echo "PASS stop-while-running"
-else echo "FAIL stop-while-running"; tail -8 <<<"$log" | sed 's/^/    /'; fail=1; fi
+# The container's exit status says whether the save was confirmed: 0 if it was, 1 if not.
+for saves in true false; do
+  docker run -d --name "$name" -e PUID=1000 -e PGID=1000 -e RCON_PASSWORD=stub -e STUB_LOGS_SAVE=$saves \
+    -v "$stub/rcon:/usr/local/bin/rcon:ro" -v "$stub/start.sh:/usr/local/lib/conan-server/start.sh:ro" "$IMAGE" > /dev/null
+  for _ in $(seq 60); do if docker logs "$name" 2>&1 | grep -q READY; then break; fi; sleep 0.5; done
+  docker stop -t 60 "$name" > /dev/null 2>&1
+  log=$(docker logs "$name" 2>&1); code=$(docker inspect -f '{{.State.ExitCode}}' "$name"); docker rm -f "$name" > /dev/null 2>&1
+  if [ $saves = true ] && grep -q STUB-SAVED <<<"$log" && [ "$(grep -c '^\[READY\]' <<<"$log")" = 1 ] && ! grep -q RCON <<<"$log" \
+    && grep -q '^\[STOP\]' <<<"$log" && grep -q '^\[ OK \].*World saved; server stopped' <<<"$log" && [ "$code" = 0 ]; then echo "PASS stop-while-running"
+  elif [ $saves = false ] && grep -q STUB-SAVED <<<"$log" && grep -q '^\[WARN\].*does not confirm' <<<"$log" && [ "$code" = 1 ]; then
+    echo "PASS stop-without-a-confirmed-save"
+  else echo "FAIL stop with STUB_LOGS_SAVE=$saves (exit $code)"; tail -8 <<<"$log" | sed 's/^/    /'; fail=1; fi
+done
+rm -rf "$stub"
 
 # The waits between failed starts. The stand-in start script plays one part per start of the container, and a
 # stand-in sleep notes the waits in minutes instead of sleeping.

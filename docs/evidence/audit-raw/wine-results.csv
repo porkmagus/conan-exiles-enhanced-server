@@ -1,0 +1,2 @@
+label,scenario,trial,image,init,update,update_ok,mods,mods_ok,backup_ok,start,a2s,rcon,stop_s,exit,dl_mb,net_rx_mb,anon_peak_mb,io_read_mb,io_write_mb,disk_peak_mb,idle_cpu_pct,idle_anon_mb,downtime_s
+baseline,cold,1,ghcr.io/porkmagus/conan-exiles-enhanced-server:wine-20261215-296f318,0.9,1.0,100.9,,,,129.3,280.8,289.4,5.9,143,3944,3981,9285,1511,6051,6038,81.8,9284,
