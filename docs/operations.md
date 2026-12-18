@@ -84,8 +84,8 @@ On an automatic restart the container then exits and `restart: unless-stopped` s
 The game logs many warnings and errors, most of them in every run. The container reads along in the game's log file and adds a few `[GAME]` lines to say which are new and how often they repeat. There is nothing to set up. The game's own lines stay as they are.
 
 ```
-[GAME]   While loading, the game logged 93 errors and 225 warnings (143 different). New ones are shown from here on.
-[GAME]     Naming assets of mods: Better Thralls v3.6.2 (Enhanced) (Workshop 3720904511) 11×; Pickup+ (Workshop 864199675) 7×
+[GAME]   While loading, the game logged 93 errors and 245 warnings (171 different). New ones are shown from here on.
+[GAME]     Naming assets of mods: Tot ! Enhanced Custom 1.10.73 (Workshop 3721096154) 26×; ExilesExtreme - v2.0.11 (Workshop 3721151274) 17×; …
 ```
 
 | Line | Meaning |

@@ -1,0 +1,6 @@
+[READY]  Server is up after 40 s: it answers Steam queries on port 27015
+[GAME]   While loading, the game logged 90 errors and 151 warnings (81 different). New ones are shown from here on.
+[GAME]   Fatal error: The game crashed: Critical error
+[GAME]   Fatal error: The game crashed: Unhandled Exception: SIGSEGV: invalid attempt to read memory at address 0x00000000000000d1
+[ERROR]  The server ended by itself after 162 s (status 139)
+[INFO]   Trying again in 1 minute; restart the container to try now

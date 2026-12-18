@@ -41,14 +41,14 @@ def memory():
 start, before, written, size, n, peak, samples = time.time(), cpu(), 0, 0, 0, 0, [memory()]
 while time.time() - start < seconds:
     second, used = time.time(), cpu()
-    for _ in range(10):  # ten portions a second
+    for portion in range(1, 11):
         lines = []
         for _ in range(rate // 10):
             lines.append(b"%sA: Error: cause %d" % (source[0][:30], n) if unique else source[n % len(source)])
             n += 1
         if lines:
             size += log.write(b"\n".join(lines) + b"\n")
-        time.sleep(max(0, second + (_ + 1) / 10 - time.time()))
+        time.sleep(max(0, second + portion / 10 - time.time()))
     peak = max(peak, (cpu() - used) / (time.time() - second) * 100)
     if int(second - start) % 5 == 0:
         samples.append(memory())
@@ -60,6 +60,7 @@ while not any(b"the end" in l for l in printed) and time.time() - begin < 60:
     time.sleep(0.05)
 samples.append(memory())
 anon, pss = zip(*samples)
+assert rate == 0 or n >= rate * (time.time() - start) * 0.8, f"wrote only {n} lines"
 print(rate, seconds, "unique" if unique else "real", n, round(size / 1e6, 1), round(mean, 4), round(peak, 1), anon[-1], max(anon), pss[-1], max(pss),
       sum(map(len, printed)), len(printed), round(time.time() - begin, 2), sep=",")
 if os.environ.get("SHOW"):

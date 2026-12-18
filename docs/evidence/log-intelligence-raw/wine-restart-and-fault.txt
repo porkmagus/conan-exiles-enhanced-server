@@ -1,0 +1,38 @@
+2026-12-18T23:14:13.433545839Z [ OK ]   Server files up to date · nothing to download · 14 s
+2026-12-18T23:14:14.868575174Z [ OK ]   20 of 20 mods ready · 20 unchanged · 1 s
+2026-12-18T23:14:14.872326478Z [START]  Launching · game ports 7777-7778, query 27015, RCON 25575 · map ConanSandbox · 40 players
+2026-12-18T23:14:14.872437366Z [WARN]   SERVER_PASSWORD is on the command line, which the game writes to its log
+2026-12-18T23:15:04.634575671Z [READY]  Server is up after 65 s: it answers Steam queries on port 27015
+2026-12-18T23:15:10.871685359Z [ OK ]   RCON answers on port 25575
+2026-12-18T23:17:05.437883527Z [GAME]   While loading, the game logged 93 errors and 245 warnings (171 different). New ones are shown from here on.
+2026-12-18T23:17:05.437955262Z [GAME]     Naming assets of mods: Tot ! Enhanced Custom 1.10.73 (Workshop 3721096154) 26×; ExilesExtreme - v2.0.11 (Workshop 3721151274) 17×; Shani's Spoils [Enhanced] (Workshop 3721991191) 15×; Better Thralls v3.6.2 (Enhanced) (Workshop 3720904511) 11×; Devious Desires Enhanced (Workshop 3731681816) 10×; 7 more mods
+2026-12-18T23:18:05.423273982Z [ OK ]   Server files up to date · nothing to download · 22 s
+2026-12-18T23:18:06.329268027Z [ OK ]   20 of 20 mods ready · 20 unchanged · 1 s
+2026-12-18T23:18:06.333815611Z [START]  Launching · game ports 7777-7778, query 27015, RCON 25575 · map ConanSandbox · 40 players
+2026-12-18T23:18:06.333916621Z [WARN]   SERVER_PASSWORD is on the command line, which the game writes to its log
+2026-12-18T23:18:54.243345161Z [READY]  Server is up after 71 s: it answers Steam queries on port 27015
+2026-12-18T23:18:56.321463168Z [ OK ]   RCON answers on port 25575
+2026-12-18T23:19:29.779318948Z [STOP]   Stopping: the server saves the world first
+2026-12-18T23:19:33.830970017Z [ OK ]   World saved; server stopped · 4 s
+
+[RESTART] Restarting: scheduled restart, nobody is online
+[STOP]   Stopping: the server saves the world first
+[ OK ]   World saved; server stopped · 6 s
+
+    PID    PPID STAT COMMAND
+      1       0 Ss   /bin/bash /usr/local/lib/conan-server/init.sh
+     21       1 S    su steam -c /usr/local/lib/conan-server/start.sh
+     24      21 Rsl  /home/steam/server-files/ConanSandbox/Binaries/Win64/ConanSandboxServer-Win64-Shipping.ex
+    728      24 S    /bin/bash /usr/local/lib/conan-server/watchdog.sh
+    730      24 S    Xvfb :99
+    731     728 S    sleep 600
+    735       1 Ss   /opt/wine-stable/lib/wine/../../bin/wineserver
+    741       1 Ssl  C:\windows\system32\services.exe
+    744       1 Ssl  C:\windows\system32\winedevice.exe
+    746       1 Ssl  C:\windows\system32\explorer.exe /desktop
+    755       1 Ssl  C:\windows\system32\plugplay.exe
+    761       1 Ssl  C:\windows\system32\svchost.exe -k LocalServiceNetworkRestricted
+    772       1 Ssl  C:\windows\system32\winedevice.exe
+    790       1 Ssl  C:\windows\system32\rpcss.exe
+    810       1 Ss   C:\windows\system32\conhost.exe --server 0x34c
+    936       0 Rs   ps -eo pid,ppid,stat,args
