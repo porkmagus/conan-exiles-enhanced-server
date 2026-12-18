@@ -99,6 +99,8 @@ jobs:
           push: false
       - name: Smoke test
         run: .github/scripts/smoke.sh "$IMAGE:${{ matrix.variant }}-tested" ${{ matrix.variant }}
+      - name: Summaries of the game's log (real log lines, about 10 s)
+        run: docker run --rm -i --entrypoint python3 "$IMAGE:${{ matrix.variant }}-tested" -I - < .github/scripts/gamelog-test.py
       - name: Stop and restart logic (stand-in servers, about 50 s)
         run: .github/scripts/lifecycle.sh "$IMAGE:${{ matrix.variant }}-tested"
       - name: Rehearse publishing the tested image into a local registry

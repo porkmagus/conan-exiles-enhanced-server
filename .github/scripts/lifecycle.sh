@@ -476,6 +476,16 @@ s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(("127.0.0.1", 27015
 open("/tmp/launched", "w")
 print("STUB-UP")
 if not wine: print("a game line cut o", end="")  # as the native game writes its log
+if "STUB_GAMELOG" in os.environ:  # a log as the game writes it: a mod, then another warning about it every second
+    import threading
+    def game():
+        time.sleep(1)
+        with open(logs + "/ConanSandbox.log", "w", buffering=1) as log:
+            stamp = "[2026.12.18-22.00.00:000][  1]"
+            log.write(stamp + "LogModManager: Mounting mod \x27Some Mod\x27 (folder \x27SomeMod\x27, Steam Workshop ID 42) (x)\n")
+            for i in range(600):
+                log.write(f"{stamp}LogScript: Warning: wave {i} in /Game/Mods/SomeMod/BP.BP_C\n"); time.sleep(1)
+    threading.Thread(target=game, daemon=True).start()
 info = b"\xff\xff\xff\xffI\x02stub\0ConanSandbox\0\0Conan Exiles\0\0\0\0\x28\0dw\0\0\0"
 while True: s.sendto(info, s.recvfrom(1024)[1])' ConanSandboxServer-Linux-Shipping
 EOF
@@ -495,6 +505,40 @@ for saves in true false; do
     echo "PASS stop-without-a-confirmed-save"
   else echo "FAIL stop with STUB_LOGS_SAVE=$saves (exit $code)"; tail -8 <<<"$log" | sed 's/^/    /'; fail=1; fi
 done
+# Whatever happens to the summaries of the game's log, the server starts, answers, saves and stops as without them.
+echo "== Summaries of the game's log, working and broken"
+# The real program, which does not wait two minutes for the end of the loading here.
+docker run --rm --entrypoint sed "$IMAGE" 's/^SETTLE = 120 /SETTLE = 1 /' gamelog.py > "$stub/works.py"
+grep -q '^SETTLE = 1 ' "$stub/works.py" || { echo "FAIL gamelog.py has no SETTLE to shorten"; fail=1; }
+cp "$stub/works.py" "$stub/killed.py"; cp "$stub/works.py" "$stub/hangs.py"; cp "$stub/works.py" "$stub/unreadable.py"
+echo 'syntax error' > "$stub/broken.py"
+gamelog_case() {
+  local mode=$1 name="cee-gamelog-$$-$1" log code left=0
+  docker run -d --name "$name" -e PUID=1000 -e PGID=1000 -e STUB_LOGS_SAVE=true -e STUB_GAMELOG=1 \
+    -v "$stub/$mode.py:/usr/local/lib/conan-server/gamelog.py:ro" -v "$stub/start.sh:/usr/local/lib/conan-server/start.sh:ro" "$IMAGE" > /dev/null
+  for _ in $(seq 60); do if docker logs "$name" 2>&1 | grep -q READY; then break; fi; sleep 0.5; done
+  case $mode in
+    works) [ "$(docker exec "$name" ps -o user= -C python3 | sort -u)" = steam ] || left=1 ;;
+    killed) docker exec "$name" pkill -KILL -f gamelog.py; sleep 1 ;;
+    hangs) docker exec "$name" pkill -STOP -f gamelog.py ;;
+    unreadable) docker exec "$name" sh -c 'cd /home/steam/server-files/ConanSandbox/Saved/Logs && cp ConanSandbox.log new && chown steam new && chmod 200 new && mv new ConanSandbox.log' ;;
+  esac
+  sleep 4
+  [ -z "$(docker exec "$name" ps -o stat= | grep Z)" ] || left=1
+  docker stop -t 60 "$name" > /dev/null 2>&1
+  log=$(docker logs "$name" 2>&1); code=$(docker inspect -f '{{.State.ExitCode}}' "$name"); docker rm -f "$name" > /dev/null 2>&1
+  [ "$code" = 0 ] && [ $left = 0 ] && grep -q '^\[READY\]' <<<"$log" && grep -q '^\[ OK \].*World saved; server stopped' <<<"$log" && ! grep -q Traceback <<<"$log" \
+    && case $mode in
+      works) grep -q '^\[GAME\]   New warning: LogScript: wave ' <<<"$log" && grep -q '^\[GAME\]     Names an asset of mod: Some Mod (Workshop 42). Cause unconfirmed.$' <<<"$log" ;;
+      broken) ! grep -q '\[GAME\]' <<<"$log" ;;
+      unreadable) [ "$(grep -c "Cannot read the game's log" <<<"$log")" = 1 ] ;;
+    esac && { echo "PASS summaries-$mode"; return; }
+  echo "FAIL summaries-$mode (exit $code, left=$left)"; tail -12 <<<"$log" | sed 's/^/    /'; return 1
+}
+for mode in works broken killed hangs unreadable; do gamelog_case $mode > "$stub/$mode.out" 2>&1 & done
+wait
+cat "$stub"/*.out
+[ "$(cat "$stub"/*.out | grep -c '^PASS')" = 5 ] || fail=1
 rm -rf "$stub"
 
 # The waits between failed starts. The stand-in start script plays one part per start of the container, and a
