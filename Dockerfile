@@ -107,7 +107,7 @@ ENV HOME=/home/steam \
     RESTART_INTERVAL_HOURS=0
 
 # Root runs these, so they live outside /home/steam, which belongs to the steam user.
-COPY scripts/*.sh /usr/local/lib/conan-server/
+COPY scripts/*.sh scripts/gamelog.py /usr/local/lib/conan-server/
 COPY scripts/branding /branding
 
 RUN mkdir -p /home/steam/server-files && \

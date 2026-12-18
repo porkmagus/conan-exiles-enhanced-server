@@ -60,6 +60,10 @@ else
     } &
     ready_pid="$!"
 
+    # Sums up the game's errors from its log file. Nothing waits for it and nothing depends on it.
+    ACCENT="$ACCENT" setpriv --reuid steam --regid steam --clear-groups \
+        nice -n 19 python3 -I -S /usr/local/lib/conan-server/gamelog.py 2> /dev/null &
+
     # The start script runs as steam: it updates the server, then becomes the server.
     su steam -c /usr/local/lib/conan-server/start.sh &
     killpid="$!"
