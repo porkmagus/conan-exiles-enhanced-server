@@ -77,7 +77,29 @@ On an automatic restart the container then exits and `restart: unless-stopped` s
 
 ## Logs
 
-`docker compose logs -f` shows plain text with fixed labels: `[INIT]`, `[UPDATE]`, `[MODS]`, `[BACKUP]`, `[START]`, `[READY]`, `[STOP]`, `[RESTART]`, `[ OK ]`, `[INFO]`, `[WARN]`, `[ERROR]`. The banner's last line names the image's commit, which is also the end of its dated tag. Each finished step ends with how long it took, and `[READY]` with the time since the container started; with `RCON_PASSWORD` set, the next line says whether RCON answers. The game's own log follows the `[START]` line. A long download shows a line every 30 seconds. Colour is used only on an interactive terminal, and `NO_COLOR` turns it off.
+`docker compose logs -f` shows plain text with fixed labels: `[INIT]`, `[UPDATE]`, `[MODS]`, `[BACKUP]`, `[START]`, `[READY]`, `[STOP]`, `[RESTART]`, `[GAME]`, `[ OK ]`, `[INFO]`, `[WARN]`, `[ERROR]`. The banner's last line names the image's commit, which is also the end of its dated tag. Each finished step ends with how long it took, and `[READY]` with the time since the container started; with `RCON_PASSWORD` set, the next line says whether RCON answers. The game's own log follows the `[START]` line. A long download shows a line every 30 seconds. Colour is used only on an interactive terminal, and `NO_COLOR` turns it off.
+
+### `[GAME]`: the game's own errors, summed up
+
+The game logs many warnings and errors, most of them in every run. The container reads along in the game's log file and adds a few `[GAME]` lines to say which are new and how often they repeat. There is nothing to set up. The game's own lines stay as they are.
+
+```
+[GAME]   While loading, the game logged 93 errors and 225 warnings (143 different). New ones are shown from here on.
+[GAME]     Naming assets of mods: Better Thralls v3.6.2 (Enhanced) (Workshop 3720904511) 11×; Pickup+ (Workshop 864199675) 7×
+```
+
+| Line | Meaning |
+|---|---|
+| `While loading…` | One sum, two minutes after `[READY]`. These messages come with the game and your mods at each start. |
+| `New error`, `New warning` | The first time this message appears since then, shown within about two seconds of the game writing it. At most 8 of each in 10 minutes; the others are in the next sum. |
+| `Repeated in the last…` | How often messages came again, after 10 minutes and then less often, up to once an hour. `also while loading` marks one that was there from the start; otherwise the time of its first appearance is given. |
+| `Meaning:` | What the message says, in plain words, for the few kinds checked against real server logs. |
+| `Names an asset of mod:` | The message contains a path in that mod's folder, as the game itself registered the mod at this start. It is a place to look, **not proof that the mod caused it**. |
+| `Fatal error` | The game crashed, with the reason it gives. Shown at any time. |
+
+Without `Names an asset of mod:`, a mod can still be the cause: mods also change the game's own files, and many messages name no file. The counts are for this run of the server only. A message that comes each time you do something in the game, such as harvesting one resource, shows as `New…` the first time; the game does not log the action itself. A server that keeps running does not make an error harmless.
+
+The complete log is `server-files/ConanSandbox/Saved/Logs/ConanSandbox.log`; the container only reads it. If the summaries fail, the server runs on without them.
 
 Logs can contain your join password. Read [Sharing logs](troubleshooting.md#sharing-logs) before you post one.
 
