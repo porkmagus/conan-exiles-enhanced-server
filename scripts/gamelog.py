@@ -201,9 +201,9 @@ class GameLog:
         return self.shown[severity] <= NEW_PER_INTERVAL
 
     def mentioned(self, line):
-        """The mods whose asset folder the message names, as the game registered them in this log."""
+        """Up to four mods whose asset folder the message names, as the game registered them in this log."""
         names = []
-        for folder in dict.fromkeys(MOD_PATH.findall(line)):
+        for folder in list(dict.fromkeys(MOD_PATH.findall(line)))[:4]:
             mods = self.mods.get(folder.lower())
             if not mods:
                 names.append(f"folder {text(folder, 60)}, which no loaded mod registered")
@@ -220,7 +220,7 @@ class GameLog:
         if meaning:
             lines.append(f"  Meaning: {meaning}")
         if kind.mods:
-            more = f" and {len(kind.mods) - 3} more" if len(kind.mods) > 3 else ""
+            more = " and others" if len(kind.mods) > 3 else ""
             lines.append(f"  Names an asset of mod: {'; '.join(kind.mods[:3])}{more}. Cause unconfirmed.")
         self.write(lines)
 

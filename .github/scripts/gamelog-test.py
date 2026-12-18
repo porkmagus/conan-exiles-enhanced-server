@@ -172,6 +172,8 @@ def test_many_different_messages_are_bounded_and_admitted(g):
     assert len(s.log.kinds) == g.KINDS and "no longer remembered" in s.text, s.text[-900:]
     assert len(s.text.split("\n")) < 30 and max(map(len, s.text.split("\n"))) < 450
     assert sum(len(k.shown) for k in s.log.kinds.values()) < g.KINDS * 310
+    s.say(*["A: Error: " + "".join(f" /Game/Mods/{i}x{n}/a" for n in range(3000)) for i in range(50)])
+    assert max(len(k.mods) for k in s.log.kinds.values()) <= 4
     total = sum(int(n.replace(",", "")) for n in re.findall(r"([\d,]+)× ", s.text))
     assert total == 5000 - shown, total  # every one is shown, counted or said to be forgotten
 
