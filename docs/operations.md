@@ -84,15 +84,15 @@ On an automatic restart the container then exits and `restart: unless-stopped` s
 The game logs many warnings and errors, most of them in every run. The container reads along in the game's log file and adds a few `[GAME]` lines to say which are new and how often they repeat. There is nothing to set up. The game's own lines stay as they are.
 
 ```
-[GAME]   While loading, the game logged 93 errors and 245 warnings (171 different). New ones are shown from here on.
+[GAME]   While loading, the game logged 93 errors and 245 warnings (… kinds). New ones are shown from here on.
 [GAME]     Naming assets of mods: Tot ! Enhanced Custom 1.10.73 (Workshop 3721096154) 26×; ExilesExtreme - v2.0.11 (Workshop 3721151274) 17×; …
 ```
 
 | Line | Meaning |
 |---|---|
 | `While loading…` | One sum, two minutes after `[READY]`. These messages come with the game and your mods at each start. |
-| `New error`, `New warning` | The first time this message appears since then, shown within about two seconds of the game writing it. At most 8 of each in 10 minutes; the others are in the next sum. |
-| `Repeated in the last…` | How often messages came again, after 10 minutes and then less often, up to once an hour. `also while loading` marks one that was there from the start; otherwise the time of its first appearance is given. |
+| `New error`, `New warning` | The first message of its kind since then, shown within about two seconds of the game writing it. Messages are of one kind if only names, paths and numbers differ; a message about another mod is a kind of its own. At most 8 of each in 10 minutes, and 4 from one log category; the others are in the next sum. |
+| `Repeated in the last…` | How often messages came again, after 10 minutes and then less often, up to once an hour. `also while loading` marks one that was there from the start; otherwise the time of its first appearance is given. With `variants`, the count is for all messages of that kind, and the text after `such as:` is one of them. |
 | `Meaning:` | What the message says, in plain words, for the few kinds checked against real server logs. |
 | `Names an asset of mod:` | The message contains a path in that mod's folder, as the game itself registered the mod at this start. It is a place to look, **not proof that the mod caused it**. |
 | `Fatal error` | The game crashed, with the reason it gives. Shown at any time. |

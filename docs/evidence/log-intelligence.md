@@ -49,6 +49,9 @@ claimed**. A web search found public reports of harvesting problems, but none wi
 sanitized sample from the owner (a few lines around the error, and about when it came) would show which of
 the kinds below it is; the work does not depend on it.
 
+**Added later:** the owner sent the lines their live server writes at each harvest; see
+[Grouping by wording](#grouping-by-wording-added-later).
+
 ### Format and volume
 
 `[2026.12.14-05.24.35:205][ 22]NPC: Error: Code: …` is UTC time, frame counter, category, severity, message.
@@ -76,6 +79,27 @@ Collapsing every number in the 358 distinct texts and looking at what differed s
 Everything else stays part of the identity: array indexes, row names, asset paths, `…_C_0` against `…_C_1`,
 ports, and level instance names such as `AG_TEMP_…_LevelInstance_cc7564e850a7226f_1`, which look random but
 were the same in 24 runs. Category and severity are part of it too.
+
+#### Grouping by wording (added later)
+
+The rule above was too fine for a server with players. In the owner's 23 lines from harvesting, 20 were
+`LogNavigationDirtyArea: … Skipped some dirty area creation due to: 0 invalid bounds, 1 empty bounds`, and the number
+in `ResourceFoliageComponent_C_<n>` made 5 new warnings of them. (The engine skips a pathfinding update because the
+area is empty. A test server without players logged it too.) A rule for each such message would never end, so
+messages now are of one kind if only quoted text and words with a digit, `_`, `/` or `\` differ. Category, severity and
+the mods named still count, and one category gets at most 4 of the 8 places for new messages.
+
+| Data | Before | Now |
+|---|---|---|
+| Distinct messages in our old test logs | 432 | 105 kinds (numbers alone ignored: 280) |
+| `New` lines, play session of 284 minutes | 167 | 40, all 40 different problems |
+| `New` lines, play session of 124 minutes | 102 | 30 |
+| Messages remembered in the long session, limit 500 | 500, so known ones were called new again | 219 |
+| CPU time for one warning, on server2 | 9 µs | 21 µs |
+
+The sessions are the owner's own game client logs, replayed on their PC at their original times: same format and
+engine, but not the server's log. What is lost: two errors that differ only in a name are one line and a count
+of variants. The complete log has each of them.
 
 **A crash has no severity.** The native server, ended with `SIGSEGV`, wrote `LogCore: === Critical error: ===`
 without one, then on a line without a time `Unhandled Exception: SIGSEGV: invalid attempt to read memory at …`,
@@ -282,7 +306,8 @@ a zombie, and the stop saved the world in 4 s with exit status 0.
 | Mod association | PASS | 66 of 66 paths right, 0 wrong |
 | No password in a `[GAME]` line | PASS | canary passwords in the real runs: 0 |
 | A real hour until the scheduled restart | NOT VERIFIED here | the clock was advanced; the timing code is unchanged and was measured in the last audit |
-| Harvesting error, client join, the owner's 97 mods | NOT VERIFIED | no client and no sample |
+| Harvesting error | sample from the owner, replayed; not reproduced here | see [Grouping by wording](#grouping-by-wording-added-later) |
+| Client join, the owner's 97 mods | NOT VERIFIED | no client |
 | Arcane's log viewer | NOT VERIFIED | only Docker's log stream was read |
 
 ### Cleanup
