@@ -49,6 +49,13 @@ claimed**. A web search found public reports of harvesting problems, but none wi
 sanitized sample from the owner (a few lines around the error, and about when it came) would show which of
 the kinds below it is; the work does not depend on it.
 
+**Added later:** the owner sent the lines their live server writes at each harvest. 20 of the 23 are
+`LogNavigationDirtyArea: Warning: Skipped some dirty area creation due to: 0 invalid bounds, 1 empty bounds`, for 5
+different `ResourceFoliageComponent_C_<n>` of the base game's map. The engine skips a pathfinding update because the
+area is empty. A test server without players logged it too, so harvesting is not the only cause. The number made
+each group of trees or rocks a new message, which took 5 of the 8 places for new warnings; the place on the map is
+now ignored in this message, except for a mod's folder. Whether it has an effect in the game was not tested.
+
 ### Format and volume
 
 `[2026.12.14-05.24.35:205][ 22]NPC: Error: Code: …` is UTC time, frame counter, category, severity, message.
@@ -282,7 +289,8 @@ a zombie, and the stop saved the world in 4 s with exit status 0.
 | Mod association | PASS | 66 of 66 paths right, 0 wrong |
 | No password in a `[GAME]` line | PASS | canary passwords in the real runs: 0 |
 | A real hour until the scheduled restart | NOT VERIFIED here | the clock was advanced; the timing code is unchanged and was measured in the last audit |
-| Harvesting error, client join, the owner's 97 mods | NOT VERIFIED | no client and no sample |
+| Harvesting error | sample from the owner, replayed; not reproduced here | see [Corpus](#corpus) |
+| Client join, the owner's 97 mods | NOT VERIFIED | no client |
 | Arcane's log viewer | NOT VERIFIED | only Docker's log stream was read |
 
 ### Cleanup

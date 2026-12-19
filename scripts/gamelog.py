@@ -30,8 +30,10 @@ EVENT = re.compile(
     rb"|(\w{1,64}): (Fatal|Error|Warning): ([^\n]*)"
     rb"|LogModManager: Mounting mod '([^\n]{0,200}?)' \(folder '([^'\n]{1,200})', Steam Workshop ID (\d{1,20})\)))", re.M)
 # The only parts seen to differ between lines that are otherwise the same: the engine's number for an object
-# made while playing, and durations. Other numbers stay, as they can tell two errors apart.
-VOLATILE = [(re.compile(rb"_2147\d{6}\b"), b"_#"), (re.compile(rb"\b\d+(\.\d+)?ms\b"), b"#ms")]
+# made while playing, durations, and which group of trees or rocks was harvested (a mod's folder stays). Other
+# numbers stay, as they can tell two errors apart.
+VOLATILE = [(re.compile(rb"_2147\d{6}\b"), b"_#"), (re.compile(rb"\b\d+(\.\d+)?ms\b"), b"#ms"),
+            (re.compile(rb"^(LogNavigationDirtyArea: [^\n]*\(element: ResourceFoliageComponent_C /Game/(?:Mods/[^/\s]+/)?)[^,\s]+"), rb"\1#")]
 # Not shown: addresses and Steam IDs.
 PRIVATE = re.compile(rb"\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b|\b7656119\d{10}\b")
 # The game logs every RCON command as a warning: normal use, with the operator's text in it.
@@ -43,6 +45,8 @@ MEANINGS = [(re.compile(pattern), text) for pattern, text in (
     (rb"LogScript: Script Msg: A null object was passed ", "A script passed on an object that does not exist."),
     (rb"Log(Level)?Streaming: (Couldn't find file for package|Failed to load package|LoadPackage: SkipPackage)",
      "The game asked for an asset that is not in the installed files."),
+    (rb"LogNavigationDirtyArea: Skipped some dirty area creation [^\n]*ResourceFoliageComponent_C ",
+     "The game skipped a pathfinding update for trees, rocks or plants, as the area was empty. Harvesting causes it, but not only that."),
     (rb"LogClass: Failed to resolve bytecode referenced field", "A script uses a field that this game version does not have."),
 )]
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2066-\u2069]+")

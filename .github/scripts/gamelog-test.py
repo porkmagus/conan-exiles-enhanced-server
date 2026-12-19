@@ -23,6 +23,8 @@ QUEST = "Quest: Warning: Data: [BP_QuestFollowerManager_C_%d] BP_QuestFollowerMa
 FIELD = ("LogClass: Warning: Failed to resolve bytecode referenced field from path: /Script/ConanSandbox.NPCGrowthDataRow:BaseSurvival when loading Function "
          "/Game/Mods/BetterThralls/components/BP_AC_BasePlayerChar_BetterThralls.BP_AC_BasePlayerChar_BetterThralls_C:UnlearnPerk")
 PACKAGE = "LogLevelStreaming: Error: Couldn't find file for package /Game/Developers/MasonRoy/AssetGroups/AG_TEMP_BigSkullSpike."
+HARVEST = ("LogNavigationDirtyArea: Warning: Skipped some dirty area creation due to: 0 invalid bounds, 1 empty bounds (element: ResourceFoliageComponent_C "
+           "/Game/Maps/ConanSandbox/Art/Heightmap/Heightmap_x1_y3.Heightmap_x1_y3:PersistentLevel.InstancedFoliageActor_0.ResourceFoliageComponent_C_%d, from: Bounds change)")
 RCON = "LogRcon: Warning: Received Rcon: broadcast secret plan, from PeerAddr: 127.0.0.1:41460"
 DISPLAY = "LogDreamworld: Display: Installed custom functions to database"
 PREEXIT = "LogInit: Display: PreExit Game."
@@ -109,6 +111,14 @@ def test_only_proven_numbers_are_ignored(g):
     # The same words from another category or at another severity are another message.
     s.say("LogA: Error: same", "LogB: Error: same", "LogA: Warning: same")
     assert len(s.found) == 12, s.text
+
+
+def test_harvesting_is_one_message(g):
+    s = Server(g)
+    s.say(*[HARVEST % i for i in (2, 13, 73, 73, 0, 3)], (HARVEST % 2).replace("x1_y3", "x4_y2"))
+    assert len(s.found) == 1 and "Harvesting causes it" in s.text, s.text
+    s.say((HARVEST % 2).replace("/Game/Maps/", "/Game/Mods/NewMap/"), (HARVEST % 2).replace("0 invalid", "1 invalid"), ARRAY)
+    assert len(s.found) == 4 and "folder NewMap" in s.text, s.text
 
 
 def test_mods_are_named_only_as_the_game_registered_them(g):
