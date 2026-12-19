@@ -1,0 +1,17 @@
+23:03:52 native baseline 1 done
+23:04:53 native candidate 1 done
+23:05:54 native candidate 2 done
+23:06:53 native baseline 2 done
+23:08:44 wine baseline 1 done
+23:10:23 wine candidate 1 done
+23:12:02 wine candidate 2 done
+23:13:59 wine baseline 2 done
+23:15:05 ready 1
+23:18:54 ready 2
+23:19:34 stop without observer 5 s exit 0 restarts 1
+23:24:52 storms done
+23:24:52 ALLDONE
+ALONE
+PAIRS
+CRASH2
+BENCHED
