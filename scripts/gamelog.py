@@ -1,4 +1,4 @@
-"""Sums up the warnings and errors in the game's log as [GAME] lines: each new one once, repeats as counts.
+"""Sums up the warnings and errors in the game's log as [GAME] lines: each new kind once, repeats as counts.
 
 init.sh starts it beside the server, as the steam user. It only reads the log file. Nothing waits for it, so
 if it ends or falls behind, the server runs on and the raw lines are still in the container log and the file.
@@ -12,7 +12,9 @@ SETTLE = 120          # s after the server is up in which the game still logs th
 INTERVAL = 600        # s between two sums of repeats; doubles up to MAX_INTERVAL until something new comes
 MAX_INTERVAL = 3600
 NEW_PER_INTERVAL = 8  # new warnings, and as many new errors, shown in INTERVAL seconds
-KINDS = 500           # different messages remembered
+NEW_PER_CATEGORY = 4  # of these from one log category, so that none can crowd out the others
+KINDS = 500           # kinds of messages remembered
+VARIANTS = 100        # different messages of one kind remembered
 MODS = 1000           # mods remembered
 READ = 4 << 20        # bytes read per second at most
 BEHIND = 16 << 20     # further behind than this, it skips to the last READ bytes
@@ -29,11 +31,11 @@ EVENT = re.compile(
     rb"|(LogInit: Display: PreExit Game|LogCore: Warning: \*\*\* INTERRUPTED \*\*\*)"
     rb"|(\w{1,64}): (Fatal|Error|Warning): ([^\n]*)"
     rb"|LogModManager: Mounting mod '([^\n]{0,200}?)' \(folder '([^'\n]{1,200})', Steam Workshop ID (\d{1,20})\)))", re.M)
-# The only parts seen to differ between lines that are otherwise the same: the engine's number for an object
-# made while playing, durations, and which group of trees or rocks was harvested (a mod's folder stays). Other
-# numbers stay, as they can tell two errors apart.
-VOLATILE = [(re.compile(rb"_2147\d{6}\b"), b"_#"), (re.compile(rb"\b\d+(\.\d+)?ms\b"), b"#ms"),
-            (re.compile(rb"^(LogNavigationDirtyArea: [^\n]*\(element: ResourceFoliageComponent_C /Game/(?:Mods/[^/\s]+/)?)[^,\s]+"), rb"\1#")]
+# Messages are of one kind if only names, paths and numbers differ: what is in quotes, and words with one of these.
+QUOTED = re.compile(rb"(?<!\w)(?:'[^']*'|\"[^\"]*\")")
+DETAIL = re.compile(rb"[\d_/\\#]")
+# Not even a variant: the engine's number for an object made while playing, and durations.
+VOLATILE = [(re.compile(rb"_2147\d{6}\b"), b"_#"), (re.compile(rb"\b\d+(\.\d+)?ms\b"), b"#ms")]
 # Not shown: addresses and Steam IDs.
 PRIVATE = re.compile(rb"\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b|\b7656119\d{10}\b")
 # The game logs every RCON command as a warning: normal use, with the operator's text in it.
@@ -45,8 +47,6 @@ MEANINGS = [(re.compile(pattern), text) for pattern, text in (
     (rb"LogScript: Script Msg: A null object was passed ", "A script passed on an object that does not exist."),
     (rb"Log(Level)?Streaming: (Couldn't find file for package|Failed to load package|LoadPackage: SkipPackage)",
      "The game asked for an asset that is not in the installed files."),
-    (rb"LogNavigationDirtyArea: Skipped some dirty area creation [^\n]*ResourceFoliageComponent_C ",
-     "The game skipped a pathfinding update for trees, rocks or plants, as the area was empty. Harvesting causes it, but not only that."),
     (rb"LogClass: Failed to resolve bytecode referenced field", "A script uses a field that this game version does not have."),
 )]
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2066-\u2069]+")
@@ -62,9 +62,15 @@ def count(n, word):
     return f"{n:,} {word}{'' if n == 1 else 's'}"
 
 
+def wording(line):
+    """The words of a message that the game always writes, without the details."""
+    return b" ".join(b"#" if DETAIL.search(word) else word for word in QUOTED.sub(b"#", line).split())
+
+
 class Kind:
     def __init__(self, time_, severity, shown, mods):
         self.first, self.severity, self.shown, self.mods = time_, severity, shown, mods
+        self.variants = set()
         self.total = self.repeats = 0
         self.loading = self.announced = False
 
@@ -168,15 +174,19 @@ class GameLog:
         line = PRIVATE.sub(b"***", line)
         for pattern, replacement in VOLATILE:
             line = pattern.sub(replacement, line)
-        key = severity, hash(line), len(line)
+        mods = self.mentioned(line)
+        key = severity, hash((wording(line), *mods))
         kind = self.kinds.pop(key, None)
-        new = kind is None
-        if new:
+        if kind is None:
             if len(self.kinds) >= KINDS:  # forget the one not seen for the longest time
                 self.forgotten += self.kinds.pop(next(iter(self.kinds))).repeats
-            kind = Kind(time_, severity, text(line), self.mentioned(line))
+            kind = Kind(time_, severity, text(line), mods)
         self.kinds[key] = kind
         kind.total += 1
+        variant = hash(line)
+        new = variant not in kind.variants and len(kind.variants) < VARIANTS
+        if new:
+            kind.variants.add(variant)
         if severity == "Fatal":
             if new:
                 kind.announced = True
@@ -186,8 +196,9 @@ class GameLog:
             kind.loading = True
             self.loading[severity] += 1
             return
-        if new and self.may_show(now, severity):
-            kind.announced = True
+        if new and not kind.announced and self.may_show(now, severity, category):
+            # If others of its kind came while loading, this one did not.
+            kind.first, kind.shown, kind.loading, kind.announced = time_, text(line), False, True
             self.announce(kind, line)
             self.interval = INTERVAL
             self.due = min(self.due or now + INTERVAL, now + INTERVAL)
@@ -198,11 +209,14 @@ class GameLog:
         if self.since is None:
             self.since = now
 
-    def may_show(self, now, severity):
+    def may_show(self, now, severity, category):
         if now - self.window >= INTERVAL:
             self.shown, self.window = {}, now
-        self.shown[severity] = self.shown.get(severity, 0) + 1
-        return self.shown[severity] <= NEW_PER_INTERVAL
+        shown, of_category = self.shown.get(severity, 0), self.shown.get((severity, category), 0)
+        if shown >= NEW_PER_INTERVAL or of_category >= NEW_PER_CATEGORY:
+            return False
+        self.shown[severity], self.shown[severity, category] = shown + 1, of_category + 1
+        return True
 
     def mentioned(self, line):
         """Up to four mods whose asset folder the message names, as the game registered them in this log."""
@@ -234,7 +248,7 @@ class GameLog:
         if not kinds:
             return
         lines = [f"While loading, the game logged {count(self.loading['Error'], 'error')} and {count(self.loading['Warning'], 'warning')}"
-                 f" ({len(kinds)}{'+' if len(self.kinds) >= KINDS else ''} different). New ones are shown from here on."]
+                 f" ({count(len(kinds), 'kind')}{' or more' if len(self.kinds) >= KINDS else ''}). New ones are shown from here on."]
         mods = {}
         for kind in kinds:
             for name in kind.mods:
@@ -254,14 +268,16 @@ class GameLog:
             for kind in pending[:5]:
                 known = ("also while loading" if kind.loading
                          else f"first at {kind.first} UTC" + ("" if kind.announced else ", not shown before"))
-                lines.append(f"  {kind.repeats:,}× {kind.severity.lower()} ({known}, {kind.total:,} in this run): {kind.shown[:160]}")
-                kind.announced = True
+                variants = len(kind.variants)
+                known += f", {variants}{'+' if variants >= VARIANTS else ''} variants" if variants > 1 else ""
+                lines.append(f"  {kind.repeats:,}× {kind.severity.lower()} ({known}, {kind.total:,} in this run): {'such as: ' if variants > 1 else ''}{kind.shown[:160]}")
+                kind.announced = not kind.loading
             if len(pending) > 5:
                 rest = pending[5:]
-                lines.append(f"  {sum(k.repeats for k in rest):,}× {len(rest)} other messages"
+                lines.append(f"  {sum(k.repeats for k in rest):,}× {count(len(rest), 'other kind')}"
                              f" ({sum(not (k.announced or k.loading) for k in rest)} new). All are in Saved/Logs/ConanSandbox.log")
             if self.forgotten:
-                lines.append(f"  {self.forgotten:,}× messages no longer remembered: over {KINDS} different ones, so some may be called new again")
+                lines.append(f"  {self.forgotten:,}× messages no longer remembered: over {KINDS} kinds, so some may be called new again")
             if self.lost:
                 lines.append(f"  {self.lost / 1e6:.1f} MB of the log came too fast or in too long lines and was skipped, so counts are too low")
             self.write(lines)

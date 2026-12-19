@@ -100,25 +100,43 @@ def test_sums_of_the_same_message_become_rarer(g):
     assert sum(int(n.replace(",", "")) for n in re.findall(r"([\d,]+)× error", s.text)) >= 1440 - 1 - 60, s.text
 
 
-def test_only_proven_numbers_are_ignored(g):
+def test_one_kind_is_shown_once_whatever_its_details(g):
     s = Server(g)
     s.say(RABBIT % ("Rabbit", 2147405165), RABBIT % ("Rabbit", 2147410324), TOOK % "333.85", TOOK % "593.05")
     assert len(s.found) == 2, s.text
     s.say(RABBIT % ("Komodo", 2147405165), QUEST % (0, 0), QUEST % (1, 1), ROW % "WarTestMedLeash", ROW % "WarTestShortLeash")
-    assert len(s.found) == 7, s.text
-    s.say(ARRAY, ARRAY.replace("index 0", "index 1"))
-    assert len(s.found) == 9, s.text
-    # The same words from another category or at another severity are another message.
+    assert len(s.found) == 4, s.text
+    s.say(*[HARVEST % i for i in (2, 13, 73, 73, 0, 3)], ARRAY, ARRAY.replace("index 0", "index 1"))
+    assert len(s.found) == 6, s.text
+    # The same words from another category or at another severity are another kind.
     s.say("LogA: Error: same", "LogB: Error: same", "LogA: Warning: same")
-    assert len(s.found) == 12, s.text
+    assert len(s.found) == 9, s.text
+    # So is the same message about a mod: its own finding, with its name.
+    s.say((HARVEST % 2).replace("/Game/Maps/", "/Game/Mods/NewMap/"))
+    assert len(s.found) == 10 and "folder NewMap" in s.text, s.text
+    s.wait(g.INTERVAL)
+    assert "5× warning (first at 22:00 UTC, 5 variants, 6 in this run): such as: LogNavigationDirtyArea" in s.text, s.text
+    assert "2× error (first at 22:00 UTC, 2 variants, 3 in this run)" in s.text, s.text
 
 
-def test_harvesting_is_one_message(g):
+def test_one_category_leaves_room_for_the_others(g):
     s = Server(g)
-    s.say(*[HARVEST % i for i in (2, 13, 73, 73, 0, 3)], (HARVEST % 2).replace("x1_y3", "x4_y2"))
-    assert len(s.found) == 1 and "Harvesting causes it" in s.text, s.text
-    s.say((HARVEST % 2).replace("/Game/Maps/", "/Game/Mods/NewMap/"), (HARVEST % 2).replace("0 invalid", "1 invalid"), ARRAY)
-    assert len(s.found) == 4 and "folder NewMap" in s.text, s.text
+    s.say(*[f"LogNoisy: Warning: {'x' * i}" for i in range(1, 50)], ARRAY)
+    assert len(s.found) == g.NEW_PER_CATEGORY + 1 and "from array 'NPCs'" in s.text, s.text
+
+
+def test_a_variant_not_seen_while_loading_is_new_once(g):
+    s = Server(g, ready=False)
+    s.say(ARRAY)
+    open(s.ready, "w").close()
+    s.wait(g.SETTLE + 1)
+    s.found.clear()
+    s.say(ARRAY)
+    s.wait(g.INTERVAL)
+    assert len(s.found) == 1 and "1× warning (also while loading, 2 in this run): LogScript" in s.text, s.text
+    s.found.clear()
+    s.say(ARRAY.replace("'NPCs'", "'Other'"), ARRAY.replace("'NPCs'", "'Third'"))
+    assert len(s.found) == 1 and s.text.startswith("New warning") and "'Other'" in s.text, s.text
 
 
 def test_mods_are_named_only_as_the_game_registered_them(g):
@@ -140,8 +158,8 @@ def test_mods_are_named_only_as_the_game_registered_them(g):
         "A: Error: in /Game/Mods/Pickup/x": "folder Pickup, which no loaded mod registered",  # only part of a name
         PACKAGE: None, ARRAY: None,                                        # base game
         "A: Error: Pickup+ and BetterThralls and 864199675": None,        # a name alone is not an asset
-        "A: Error: in /Game/Items/BetterThralls/x": None,
-        "A: Error: in /Game/ModsShared/Testerle/x": None,                 # REAL folder that several mods share
+        "A: Error: from /Game/Items/BetterThralls/x": None,
+        "A: Error: at /Game/ModsShared/Testerle/x": None,                 # REAL folder that several mods share
     }
     for message, want in cases.items():
         s.time += g.INTERVAL  # a new allowance
@@ -161,7 +179,7 @@ def test_loading_is_one_sum(g):
     assert not s.found, s.text
     open(s.ready, "w").close()
     s.wait(g.SETTLE + 1)
-    assert s.found == [["While loading, the game logged 1 error and 53 warnings (53 different). New ones are shown from here on.",
+    assert s.found == [["While loading, the game logged 1 error and 53 warnings (4 kinds). New ones are shown from here on.",
                         "  Naming assets of mods: Better Thralls v3.6.2 (Enhanced) (Workshop 3720904511) 2×"]], s.text
     s.say(ARRAY, ARRAY)
     assert len(s.found) == 1
@@ -169,9 +187,13 @@ def test_loading_is_one_sum(g):
     assert "2× warning (also while loading, 3 in this run)" in s.text, s.text
 
 
+def letters(i):  # a number as a word, so that each makes a kind of its own
+    return "".join(chr(97 + int(digit)) for digit in str(i))
+
+
 def test_many_different_messages_are_bounded_and_admitted(g):
     s = Server(g)
-    s.say(*[f"A: Error: cause {i} of {'x' * 900}" for i in range(5000)])
+    s.say(*[f"C{i % 9}: Error: cause {letters(i)} of {'x' * 900}" for i in range(5000)])
     shown = len(s.found)
     assert shown == g.NEW_PER_INTERVAL, shown
     s.say("A: Warning: a warning is not crowded out by errors")
@@ -336,14 +358,17 @@ for name in [n for n in globals() if n.startswith("test_")]:
 BROKEN = {
     "all numbers ignored": (r'rb"_2147\d{6}\b"', r'rb"\d+"'),
     "object numbers not ignored": (r'rb"_2147\d{6}\b"', r'rb"_9999\d{6}\b"'),
-    "severity not part of the message": ("key = severity, hash(line)", "key = hash(line)"),
+    "severity not part of the kind": ("key = severity, hash(", "key = hash("),
     "any folder is a mod's": (r"/Game/Mods/([", r"/Game/\w+/(["),
     "unregistered folder blamed on some mod": ("self.mods.get(folder.lower())", "next(iter(self.mods.values()), None)"),
     "registration inside a message believed": ("|LogModManager: Mounting", "|.*LogModManager: Mounting"),
     "last run's log read again": ("self.inode, self.position = old.st_ino, old.st_size", "pass"),
     "passwords printed": ('line = line.replace(secret, b"***")', "pass"),
     "RCON commands printed": ("if ROUTINE.match(line):", "if False:"),
-    "no limit on new messages": ("<= NEW_PER_INTERVAL", "<= 10**9"),
+    "no limit on new messages": ("shown >= NEW_PER_INTERVAL or of_category >= NEW_PER_CATEGORY", "False"),
+    "one category takes every place": (" or of_category >= NEW_PER_CATEGORY", ""),
+    "details make a kind": ('b"#" if DETAIL.search(word) else word', "word"),
+    "unseen variant missed after loading": ("kind.announced = not kind.loading", "kind.announced = True"),
     "repeats not counted": ("            kind.repeats += 1", "            pass"),
     "losses not admitted": ("if self.lost:", "if False:"),
     "crashes missed": ("=== Critical error: ===|Unhandled", "=== Other error: ===|Other"),
