@@ -118,6 +118,8 @@ Game files, saves, settings and mods all live in `./server-files`. Stop the serv
 | [Troubleshooting](docs/troubleshooting.md) | Joining, RCON, mods, downloads, permissions |
 | [Verification](docs/evidence/verification.md) | What is tested, checked by hand or unverified |
 
+For the Legacy edition, see [HamCult's Conan Exiles Legacy server](https://github.com/porkmagus/conan-exiles-legacy-server).
+
 <p align="center"><picture><img src="assets/readme/divider.svg" alt="" width="900"></picture></p>
 
 ## License and credits
