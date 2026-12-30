@@ -100,6 +100,7 @@ Change `.env`, then run `docker compose up -d` again, or redeploy in Arcane.
 
 - **Mods:** list Workshop IDs in `MODS`, separated by commas, in load order.
 - **Restart after mod updates:** set `MOD_UPDATE_RESTART=true`. Players are warned first if `RCON_PASSWORD` is set.
+- **Restart for mod updates only when empty:** set `MOD_UPDATE_RESTART_WHEN_EMPTY=true` (needs `RCON_PASSWORD`). `MOD_UPDATE_CHECK_SECONDS` (default `60`) is how often it re-checks once an update is waiting.
 - **Scheduled restarts:** set `RESTART_INTERVAL_HOURS`. Only an empty server is restarted, and it needs `RCON_PASSWORD`.
 - **Map, ports, player limit and the rest:** see [all variables](docs/configuration.md#environment-variables). A changed port also needs its `ports:` line in the Compose file changed.
 

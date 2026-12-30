@@ -103,6 +103,8 @@ ENV HOME=/home/steam \
     MODS="" \
     MAP="/Game/Maps/ConanSandbox/ConanSandbox" \
     MOD_UPDATE_RESTART=false \
+    MOD_UPDATE_RESTART_WHEN_EMPTY=false \
+    MOD_UPDATE_CHECK_SECONDS=60 \
     RESTART_WARNING_MINUTES=5 \
     RESTART_INTERVAL_HOURS=0
 

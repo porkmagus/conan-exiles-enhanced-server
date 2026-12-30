@@ -47,23 +47,50 @@ whole_number() {
 }
 whole_number RESTART_INTERVAL_HOURS 0
 whole_number RESTART_WARNING_MINUTES 5
+whole_number MOD_UPDATE_CHECK_SECONDS 60
+if [ "${MOD_UPDATE_CHECK_SECONDS}" -lt 10 ]; then
+  Log WARN "MOD_UPDATE_CHECK_SECONDS=${MOD_UPDATE_CHECK_SECONDS} is below 10; using 60"
+  MOD_UPDATE_CHECK_SECONDS=60
+fi
 
 # An empty RCON password makes RCON unusable (the server refuses it), so restarts could not warn players
 # and a scheduled restart could never see that the server is empty.
-if [ -z "${RCON_PASSWORD}" ] && { [ "${MOD_UPDATE_RESTART}" = "true" ] || [ "${RESTART_INTERVAL_HOURS}" -gt 0 ]; }; then
-  Log WARN "RCON_PASSWORD is empty: restarts will not warn players, and scheduled restarts will not happen"
+if [ -z "${RCON_PASSWORD}" ] && { [ "${MOD_UPDATE_RESTART}" = "true" ] || [ "${MOD_UPDATE_RESTART_WHEN_EMPTY}" = "true" ] || [ "${RESTART_INTERVAL_HOURS}" -gt 0 ]; }; then
+  Log WARN "RCON_PASSWORD is empty: restarts will not warn players, scheduled restarts will not happen, and mod updates will not restart an empty server"
 fi
 
+update_pending=0
 while true; do
-  sleep 600
-
-  if [ "${MOD_UPDATE_RESTART}" = "true" ] && mods_have_updates; then
-    GAME_IS_LOGGING=1 Log RESTART "A mod has an update on Steam; restarting in $(plural "${RESTART_WARNING_MINUTES}" minute)${RCON_PASSWORD:+, with warnings in game}"
-    for MINUTES in $(seq "${RESTART_WARNING_MINUTES}" -1 1); do
-      rcon_command "broadcast Server restarting in $MINUTES minute(s) for a mod update"
-      sleep 60
-    done
-    restart_server "mod update"
+  if [ "${MOD_UPDATE_RESTART_WHEN_EMPTY}" = "true" ]; then
+    if [ "$update_pending" = 0 ]; then
+      # Poll Workshop at the normal cadence until an update is pending.
+      sleep 600
+      if mods_have_updates; then
+        update_pending=1
+        if server_is_empty && server_is_empty; then
+          restart_server "mod update, nobody is online"
+        fi
+        GAME_IS_LOGGING=1 Log RESTART "A mod has an update on Steam; players are online, restarting when the server is empty"
+      fi
+    else
+      # An update is pending: check only whether the server has emptied, on the fast timer (local RCON, no Workshop traffic).
+      sleep "${MOD_UPDATE_CHECK_SECONDS}" 2>/dev/null || sleep 60
+      if server_is_empty && server_is_empty; then
+        restart_server "mod update, nobody is online"
+      fi
+    fi
+  elif [ "${MOD_UPDATE_RESTART}" = "true" ]; then
+    sleep 600
+    if mods_have_updates; then
+      GAME_IS_LOGGING=1 Log RESTART "A mod has an update on Steam; restarting in $(plural "${RESTART_WARNING_MINUTES}" minute)${RCON_PASSWORD:+, with warnings in game}"
+      for MINUTES in $(seq "${RESTART_WARNING_MINUTES}" -1 1); do
+        rcon_command "broadcast Server restarting in $MINUTES minute(s) for a mod update"
+        sleep 60
+      done
+      restart_server "mod update"
+    fi
+  else
+    sleep 600
   fi
 
   if [ "${RESTART_INTERVAL_HOURS}" -gt 0 ] && [ "$SECONDS" -ge $((RESTART_INTERVAL_HOURS * 3600)) ] && server_is_empty; then
