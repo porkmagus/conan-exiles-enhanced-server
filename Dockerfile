@@ -1,5 +1,5 @@
 # BUILD THE SERVER IMAGE
-FROM --platform=linux/amd64 ubuntu:26.04
+FROM ubuntu:26.04
 
 LABEL org.opencontainers.image.title="Conan Exiles Enhanced Server" \
       org.opencontainers.image.description="Conan Exiles Enhanced dedicated server for Linux amd64" \
@@ -31,15 +31,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # builds that run 64- and 32-bit Windows code, so no i386 architecture is added.
 # The pin is exact: an unavailable version fails the build instead of falling back.
 ARG WINE_VERSION=11.0.0.0~resolute-1
-ARG WINEHQ_KEY_FINGERPRINT=D43F640145369C51D786DDEA76F1A20FF987672F
+# Public WineHQ signing-key fingerprint (not a secret); compared as a literal inside the Wine RUN below.
 RUN if [ "$WINE" = "true" ]; then \
     case "$WINE_VERSION" in *rc*|*staging*|*devel*) echo "WINE_VERSION must be a stable release" >&2; exit 1 ;; esac && \
     apt-get update && apt-get install -y --no-install-recommends gnupg xvfb && \
     curl -fsSL --proto '=https' https://dl.winehq.org/wine-builds/winehq.key -o /tmp/winehq.key && \
     primaries="$(gpg --batch --show-keys --with-colons /tmp/winehq.key \
         | awk -F: '$1 == "pub" { want = 1; next } $1 == "fpr" && want { print $10; want = 0 }')" && \
-    if [ "$primaries" != "$WINEHQ_KEY_FINGERPRINT" ]; then \
-        echo "WineHQ key fingerprint mismatch: expected $WINEHQ_KEY_FINGERPRINT, got: $primaries" >&2; exit 1; \
+    if [ "$primaries" != "D43F640145369C51D786DDEA76F1A20FF987672F" ]; then \
+        echo "WineHQ key fingerprint mismatch: expected D43F640145369C51D786DDEA76F1A20FF987672F, got: $primaries" >&2; exit 1; \
     fi && \
     mkdir -p /etc/apt/keyrings && \
     gpg --batch --dearmor -o /etc/apt/keyrings/winehq-archive.key /tmp/winehq.key && \
