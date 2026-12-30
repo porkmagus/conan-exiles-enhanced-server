@@ -21,6 +21,8 @@ Settings live in `.env`. After a change, run `docker compose up -d` to recreate 
 | `QUERY_PORT` | `27015` | UDP Steam query port (server browser). |
 | `RCON_PORT` | `25575` | TCP RCON port. |
 | `MOD_UPDATE_RESTART` | `false` | `true` restarts the server when a mod in `MODS` gets a Workshop update (checked every 10 minutes). |
+| `MOD_UPDATE_RESTART_WHEN_EMPTY` | `false` | `true` restarts for a mod update only once nobody is online (no warning countdown). Needs `RCON_PASSWORD`; Workshop is checked every 10 minutes, then the server is checked every `MOD_UPDATE_CHECK_SECONDS` until it is empty. |
+| `MOD_UPDATE_CHECK_SECONDS` | `60` | Seconds between empty-server checks while a mod update is waiting for the server to empty. Minimum 10. Only used with `MOD_UPDATE_RESTART_WHEN_EMPTY=true`. |
 | `RESTART_WARNING_MINUTES` | `5` | Whole minutes of in-game warning before a mod-update restart. |
 | `RESTART_INTERVAL_HOURS` | `0` | Restart once the server has run this many whole hours and no players are online. `0` disables it. |
 

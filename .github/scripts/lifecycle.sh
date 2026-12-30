@@ -151,6 +151,27 @@ EOF
       start_stub exits; mkdir -p "$MODS_DIR/111"; echo 1 > "$MODS_DIR/111/.updated"
       out=$(MODS=111 MOD_UPDATE_RESTART=true RESTART_INTERVAL_HOURS=0 RESTART_WARNING_MINUTES=2 WINE=true watchdog 60); rc=$?
       [ $rc = 0 ] && ! alive && grep -q 'mod update' <<<"$out" && [ "$(wc -l < /tmp/broadcasts)" = 2 ] ;;
+    mod-update-restart-when-empty)
+      start_stub exits; mkdir -p "$MODS_DIR/111"; echo 1 > "$MODS_DIR/111/.updated"
+      out=$(MODS=111 MOD_UPDATE_RESTART=false MOD_UPDATE_RESTART_WHEN_EMPTY=true MOD_UPDATE_CHECK_SECONDS=60 RESTART_INTERVAL_HOURS=0 RESTART_WARNING_MINUTES=2 WINE=true watchdog 60); rc=$?
+      [ $rc = 0 ] && ! alive && grep -q 'mod update, nobody is online' <<<"$out" && ! [ -e /tmp/broadcasts ] ;;
+    no-mod-restart-when-empty-with-players)
+      # Empty-only wins even when the forced mod-update restart is also on.
+      start_stub exits; echo "0 | Conan | Someone | 1 | 2 | Steam" >> /tmp/players; mkdir -p "$MODS_DIR/111"; echo 1 > "$MODS_DIR/111/.updated"
+      out=$(MODS=111 MOD_UPDATE_RESTART=true MOD_UPDATE_RESTART_WHEN_EMPTY=true MOD_UPDATE_CHECK_SECONDS=10 RESTART_INTERVAL_HOURS=0 RESTART_WARNING_MINUTES=2 WINE=true watchdog 6); rc=$?
+      [ $rc = 124 ] && alive ;;
+    empty-check-uses-the-when-empty-timer)
+      # start_stub exits with the header only in /tmp/players; replace it with a player, then
+      # remove that player after a moment so the fast empty-only poll can see the server empty.
+      start_stub exits; mkdir -p "$MODS_DIR/111"; echo 1 > "$MODS_DIR/111/.updated"
+      echo "0 | Conan | Someone | 1 | 2 | Steam" > /tmp/players
+      { /bin/sleep 1; echo "Idx | Char name | Player name | User ID | Platform ID | Platform Name" > /tmp/players; } &
+      out=$(MODS=111 MOD_UPDATE_RESTART=false MOD_UPDATE_RESTART_WHEN_EMPTY=true MOD_UPDATE_CHECK_SECONDS=10 RESTART_INTERVAL_HOURS=0 WINE=true watchdog 60); rc=$?
+      [ $rc = 0 ] && ! alive && grep -q 'mod update, nobody is online' <<<"$out" ;;
+    no-mod-restart-when-empty-without-rcon)
+      start_stub exits; rm /tmp/players; mkdir -p "$MODS_DIR/111"; echo 1 > "$MODS_DIR/111/.updated"
+      out=$(MODS=111 MOD_UPDATE_RESTART=false MOD_UPDATE_RESTART_WHEN_EMPTY=true MOD_UPDATE_CHECK_SECONDS=10 RESTART_INTERVAL_HOURS=0 WINE=true watchdog 6); rc=$?
+      [ $rc = 124 ] && alive ;;
     watchdog-does-not-repeat-mod-warnings)
       # start.sh warns once per start about a MODS entry it ignores; the watchdog checks every 10 minutes.
       start_stub exits; installed_mod 111 2
@@ -389,7 +410,7 @@ EOF
   return $ok
 }
 
-cases="watchdog-does-not-repeat-mod-warnings wine-graceful native-graceful wine-lingers stop-ends-once-saved slow-save-is-not-cut-off second-stop-joins-the-first stop-without-a-marker not-found scheduled-restart-when-empty scheduled-restart-lingering no-restart-with-players mod-update-restart no-restart-for-uninstalled-mod no-restart-when-rcon-fails no-restart-on-blank-rcon-reply first-install-fails update-fails-offline broken-off-download-is-not-started mods-order-and-failure failed-mod-update-keeps-the-good-copy mods-are-fetched-at-once watchdog-number-settings unreadable-ini-is-not-started exit-without-a-save-is-reported broken-off-download-is-not-started-without-updates file-left-in-staging-is-noticed download-log-is-short world-is-not-started-without-a-mod killed-mod-replacement-is-undone mod-copy-or-replacement-fails unwritable-modlist-is-not-started deleted-pak-is-downloaded-again world-is-backed-up-before-a-change backup-survives-failures wrong-numbers-are-refused steam-out-of-reach backup-of-a-killed-update-and-wal-world mark-that-cannot-be-written-stops-the-start unwritable-world-is-not-started missing-or-cut-pak-is-downloaded-again"
+cases="watchdog-does-not-repeat-mod-warnings wine-graceful native-graceful wine-lingers stop-ends-once-saved slow-save-is-not-cut-off second-stop-joins-the-first stop-without-a-marker not-found scheduled-restart-when-empty scheduled-restart-lingering no-restart-with-players mod-update-restart mod-update-restart-when-empty no-mod-restart-when-empty-with-players empty-check-uses-the-when-empty-timer no-mod-restart-when-empty-without-rcon no-restart-for-uninstalled-mod no-restart-when-rcon-fails no-restart-on-blank-rcon-reply first-install-fails update-fails-offline broken-off-download-is-not-started mods-order-and-failure failed-mod-update-keeps-the-good-copy mods-are-fetched-at-once watchdog-number-settings unreadable-ini-is-not-started exit-without-a-save-is-reported broken-off-download-is-not-started-without-updates file-left-in-staging-is-noticed download-log-is-short world-is-not-started-without-a-mod killed-mod-replacement-is-undone mod-copy-or-replacement-fails unwritable-modlist-is-not-started deleted-pak-is-downloaded-again world-is-backed-up-before-a-change backup-survives-failures wrong-numbers-are-refused steam-out-of-reach backup-of-a-killed-update-and-wal-world mark-that-cannot-be-written-stops-the-start unwritable-world-is-not-started missing-or-cut-pak-is-downloaded-again"
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 for c in $cases; do
   { { declare -f inner; echo 'inner "$@"'; } | docker run --rm -i --entrypoint bash "$IMAGE" -s "$c" > "$tmp/$c.out" 2>&1; echo $? > "$tmp/$c.rc"; } &

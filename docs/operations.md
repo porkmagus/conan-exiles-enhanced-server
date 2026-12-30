@@ -61,9 +61,10 @@ Once a world exists, the server does not start while a mod in `MODS` is missing,
 A watchdog in the container checks every 10 minutes.
 
 - **Mod update:** with `MOD_UPDATE_RESTART=true` it looks for Workshop updates, warns players over RCON for `RESTART_WARNING_MINUTES`, then restarts. If that update then fails to download, the watchdog does not restart for it again; the next start retries it.
+- **Mod update when empty:** with `MOD_UPDATE_RESTART_WHEN_EMPTY=true` it notices a Workshop update, then waits until nobody is online and restarts at once (no warning countdown). It checks Workshop every 10 minutes until an update is pending, then checks whether the server is empty every `MOD_UPDATE_CHECK_SECONDS` (default 60, minimum 10). While players are online it does not restart; a server that never empties simply keeps the old mod. This needs `RCON_PASSWORD`. If both mod-update settings are `true`, empty-only wins.
 - **Scheduled:** with `RESTART_INTERVAL_HOURS` above `0`, it restarts the server once it has run that long and nobody is online.
 
-Set `RCON_PASSWORD` for both. Without it, mod-update restarts happen without a warning and scheduled restarts do not happen, because the watchdog cannot tell whether the server is empty.
+Set `RCON_PASSWORD` for these. Without it, the forced mod-update restart happens without a warning, and scheduled and empty-only restarts do not happen, because the watchdog cannot tell whether the server is empty.
 
 ## Stopping and restarting
 
